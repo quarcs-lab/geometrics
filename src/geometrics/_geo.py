@@ -366,7 +366,7 @@ def _align_cross_section(
     with a note), harmonize the join keys (exact first, then a string-normalized retry
     on zero overlap), account for unmatched ids, order the output rows by ``gdf``,
     drop incomplete cases on ``cols``, and — when rows dropped and a ``w`` is given —
-    restrict the weights with ``w_subset`` and re-apply their transform so
+    restrict the weights without discarding edge values, and re-apply their transform so
     ``w.n`` always equals the number of output rows.
 
     Parameters
@@ -507,7 +507,7 @@ def _align_cross_section(
     # Restrict the weights to the kept rows and re-apply their transform.
     w_out = w
     if w is not None:
-        from libpysal.weights.util import w_subset
+        from libpysal.weights import W
 
         kept = list(complete[gdf_entity])
         if list(w.id_order) != kept:
@@ -518,7 +518,19 @@ def _align_cross_section(
                     f"{_first_ids(not_in_w)}) — build w from the same gdf"
                 )
             transform = w.transform
-            w_out = w_subset(w, kept, silence_warnings=True)
+            # libpysal.w_subset constructs a binary graph, even if W was weighted.
+            # Preserve and then retransform original edge values on the induced graph.
+            kept_set = set(kept)
+            neighbors: dict[Any, list[Any]] = {i: [] for i in kept}
+            weights: dict[Any, list[float]] = {i: [] for i in kept}
+            for i in kept:
+                for j, value in zip(
+                    w.neighbors[i], w.transformations["O"][i], strict=True
+                ):
+                    if j in kept_set:
+                        neighbors[i].append(j)
+                        weights[i].append(value)
+            w_out = W(neighbors, weights, id_order=kept, silence_warnings=True)
             w_out.transform = transform
             meta = dict(getattr(w, "geometrics_meta", {}) or {})
             if meta:

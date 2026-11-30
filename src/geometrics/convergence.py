@@ -12,7 +12,7 @@ the standard spatial econometric family on a cross-section aligned to entity geo
 ``"sar"`` (spatial lag), ``"sem"`` (spatial error), ``"slx"`` (spatially lagged
 regressors) and ``"sdm"`` (spatial Durbin), with the LeSage-Pace direct/indirect/total
 impact decomposition of the initial-level term and Monte-Carlo impact inference — the
-workflow of the source paper's Table 1.
+workflow of the source paper's Table 1, with exact matrix impacts in the SDM.
 
 :func:`analyze_sigma_convergence` takes the complementary **σ-convergence** view: it
 tracks the *cross-sectional dispersion* of the variable's **log** over time — the
@@ -353,8 +353,8 @@ def _fit_spatial(
     ``"sar"`` / ``"sdm"`` use ``spreg.ML_Lag`` (the SDM adds ``slx_lags=1`` restricted
     to the full-rank lag mask) with Monte-Carlo impact inference; ``"sem"`` uses
     ``spreg.ML_Error`` and ``"slx"`` ``spreg.OLS(slx_lags=1)`` with analytic impacts.
-    Impacts use the ``'simple'`` average-direct-impact multiplier (``direct = b``),
-    matching Stata's ``estat impact`` and the source paper's Table 1.
+    SDM uses the exact average diagonal and row sum of each regressor's impact
+    matrix. The existing SAR simple approximation remains available for compatibility.
     """
     import spreg
 
@@ -410,7 +410,7 @@ def _fit_spatial(
             slx_mask=mask,
             n_draws=n_draws,
             seed=seed,
-            method="simple",
+            method="exact",
         )
     else:  # sem / slx: no spatial multiplier -> analytic impacts
         impacts = analytic_slx_impacts(fitted, names, mask)
@@ -610,9 +610,11 @@ def analyze_beta_convergence(
     time: str | None = None,
     start: float | None = None,
     end: float | None = None,
-    model: str = "ols",
+    model: str | None = None,
+    spatial: bool = False,
     gdf: gpd.GeoDataFrame | None = None,
     w: W | None = None,
+    weights: W | None = None,
     fixed_effects: Sequence[str] | str | None = None,
     vcov: str = "hetero",
     n_draws: int = 10_000,
@@ -635,8 +637,15 @@ def analyze_beta_convergence(
     Durbin). The initial-level term is decomposed into **direct**, **indirect**
     (spillover) and **total** impacts with Monte-Carlo standard errors from ``n_draws``
     draws (the ``impacts`` table covers every regressor); speed and half-life derive
-    from the **total** impact. An OLS baseline on the same sample is always reported
-    alongside.
+    from the **total** impact (a descriptive summary, not a structural adjustment
+    speed). The SDM uses the average diagonal of its exact impact matrix for direct
+    effects, its average row sum for total effects, and the difference for indirect
+    effects. Inference uses the fitted joint covariance (including rho); unstable
+    draws are excluded and poor draw retention suppresses inference. An OLS baseline
+    with the specified controls on the same sample is always reported alongside.
+    To compare absolute and conditional convergence without changing the sample or
+    network, restrict both fits to the same complete-case unit IDs over the same
+    endpoints.
 
     Parameters
     ----------
@@ -653,7 +662,12 @@ def analyze_beta_convergence(
     start, end
         Growth window endpoints; default to the earliest and latest period.
     model
-        ``"ols"`` (default), ``"sar"``, ``"sem"``, ``"slx"`` or ``"sdm"``.
+        Explicit estimator: ``"ols"``, ``"sar"``, ``"sem"``, ``"slx"`` or ``"sdm"``.
+        If omitted, uses OLS unless ``spatial=True``.
+    spatial
+        Select the spatial Durbin model when ``True`` and no explicit model is
+        supplied. An explicit spatial ``model`` also works without this flag;
+        ``spatial=True, model="ols"`` is an error.
     gdf
         Entity geometry (required for the spatial models; optional for OLS, where it
         only adds the growth map and restricts the sample to matched units).
@@ -661,6 +675,9 @@ def analyze_beta_convergence(
         ``libpysal`` weights aligned to the ``gdf`` ids. ``None`` builds the default
         weights (queen contiguity for polygons, 6-nearest-neighbor otherwise) with a
         :class:`~geometrics.GeometricsWarning`.
+    weights
+        Alias for ``w``; specify only one. Custom weights should be
+        row-standardized and identified by the same keys as the geometry.
     fixed_effects
         Optional categorical column name(s) (e.g. a state id) entered as dummy
         variables (first level dropped), valued at the initial period.
@@ -686,6 +703,10 @@ def analyze_beta_convergence(
         models); the fitted ``models``; the ``beta_direct`` / ``beta_indirect`` /
         ``beta_total`` triple with standard errors; ``rho`` / ``lam``; ``speed`` and
         ``half_life``; and the per-regressor ``impacts`` table for spatial models.
+        The impact table includes two-sided normal-approximation ``p_direct``,
+        ``p_indirect``, and ``p_total``, along with the corresponding
+        ``significant_*`` flags at 5%. Results without a usable standard error
+        have missing p-values and flags.
 
     Raises
     ------
@@ -741,6 +762,14 @@ def analyze_beta_convergence(
     for c in controls:
         if not pdt.is_numeric_dtype(df[c]):
             raise TypeError(f"{func}: control {c!r} needs to be numeric")
+    if model is None:
+        model = "sdm" if spatial else "ols"
+    elif spatial and model == "ols":
+        raise ValueError(f"{func}: spatial=True conflicts with model='ols'")
+    if w is not None and weights is not None:
+        raise ValueError(f"{func}: specify only one of w and weights")
+    if weights is not None:
+        w = weights
     if model not in _BETA_MODELS:
         raise ValueError(
             f"{func}: unknown model {model!r}; choose from {list(_BETA_MODELS)}"
@@ -776,11 +805,11 @@ def analyze_beta_convergence(
     )
     need = ["initial", "growth", *controls, *fe_cols]
     n_before = len(cs)
-    data = cs.dropna(subset=need)
+    data = cs.replace([np.inf, -np.inf], np.nan).dropna(subset=need)
     if len(data) < n_before:
         msg = (
             f"{func}: dropped {n_before - len(data)} of {n_before} unit(s) with "
-            f"missing values in {need}"
+            f"missing or nonfinite values in {need}"
         )
         warnings.warn(msg, GeometricsWarning, stacklevel=2)
         notes.append(msg)
@@ -870,6 +899,20 @@ def analyze_beta_convergence(
             seed,
         )
         models.append(fitted)
+        for effect in ("direct", "indirect", "total"):
+            p_values = [
+                math.erfc(abs(est / se) / math.sqrt(2))
+                if math.isfinite(est) and math.isfinite(se) and se > 0
+                else float("nan")
+                for est, se in zip(
+                    impacts[effect], impacts[f"se_{effect}"], strict=True
+                )
+            ]
+            impacts[f"p_{effect}"] = p_values
+            impacts[f"significant_{effect}"] = pd.array(
+                [p < 0.05 if math.isfinite(p) else pd.NA for p in p_values],
+                dtype="boolean",
+            )
         focal = impacts.loc[impacts["term"] == _FOCAL].iloc[0]
         beta_direct = float(focal["direct"])
         beta_indirect = float(focal["indirect"])

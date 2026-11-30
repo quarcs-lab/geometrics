@@ -122,10 +122,22 @@ w = gm.make_weights(gdf, method="knn", k=6)
 lisa = gm.explore_lisa_cluster_map(df, "log_ntl_pc_1996", gdf=gdf, w=w)
 print(lisa.interpret())                      # where the hot/cold spots are
 
-res = gm.analyze_beta_convergence(df, "ntl_total", model="sdm", gdf=gdf, w=w)
+res = gm.analyze_beta_convergence(df, "ntl_total", spatial=True, gdf=gdf, weights=w)
+res.impacts  # direct, indirect, total, standard errors, p-values and 5% flags
 print(res.interpret())                       # catch-up, speed, spillovers
 res.fig.write_html("convergence.html")
 ```
+
+Omit `spatial=True` for the default nonspatial OLS. Add `controls=["my_control"]`
+for conditional β-convergence, using numeric controls measured at the start year.
+To compare with and without controls on equal footing, run the conditional fit
+first, then restrict the other fit to the unit IDs in `res.df`, with the same
+endpoints and weights. This keeps sample selection and the induced network from
+driving the difference. The spatial specification also accepts the explicit
+form `model="sdm", w=w`. The SDM's direct effect includes feedback from the
+spatially lagged regressor, so do not interpret the coefficient on initial
+log level alone as the direct effect.
+
 
 ## Links
 
