@@ -456,3 +456,107 @@ def test_sigma_interpret_is_association_only(convergence_panel):
     assert "causes" not in text
     assert "effect of" not in text
     assert "σ-convergence" in text
+
+
+def test_exact_sdm_with_baseline_controls_and_aligned_weighted_graph(grid_gdf, grid_w):
+    """Run the public API on weighted, shuffled and incomplete input."""
+    from libpysal.weights import W
+
+    import geometrics as gm
+
+    ids = list(grid_gdf["unit"])
+    rng = np.random.default_rng(44)
+    n = len(ids)
+    neighbors = {i: list(grid_w.neighbors[i]) for i in ids}
+    raw = {i: list(rng.uniform(0.2, 3.0, len(neighbors[i]))) for i in ids}
+    keep = ids[1:]
+    weights = W(neighbors, raw, id_order=ids[::-1])
+    weights.transform = "r"
+
+    # Independently induce and standardize the expected nonbinary graph.
+    original = np.array(
+        [
+            [dict(zip(neighbors[i], raw[i], strict=True)).get(j, 0.0) for j in keep]
+            for i in keep
+        ]
+    )
+    row_sums = original.sum(axis=1)[:, None]
+    dense = np.divide(
+        original, row_sums, out=np.zeros_like(original), where=row_sums > 0
+    )
+    eye = np.eye(n - 1)
+    x = rng.normal(3.0, 0.7, n)
+    z = rng.normal(size=n)
+    growth = np.linalg.solve(
+        eye - 0.40 * dense,
+        0.04
+        - 0.02 * x[1:]
+        + 0.04 * (dense @ x[1:])
+        + 0.07 * z[1:]
+        - 0.015 * (dense @ z[1:])
+        + rng.normal(0.0, 0.004, n - 1),
+    )
+    z[0] = np.nan
+    df = pd.concat(
+        [
+            pd.DataFrame({"unit": ids, "year": 2000, "level": np.exp(x), "z": z}),
+            pd.DataFrame(
+                {
+                    "unit": ids,
+                    "year": 2005,
+                    "level": np.exp(x + 5 * np.r_[0.0, growth]),
+                    "z": np.nan,
+                }
+            ),
+        ]
+    ).sample(frac=1, random_state=1)
+    with pytest.warns(GeometricsWarning, match="nonfinite"):
+        res = gm.analyze_beta_convergence(
+            df,
+            "level",
+            controls=["z"],
+            entity="unit",
+            time="year",
+            spatial=True,
+            gdf=grid_gdf,
+            weights=weights,
+            n_draws=600,
+            seed=17,
+        )
+    assert res.model == "sdm"
+    assert res.n_obs == n - 1
+    assert list(res.df["unit"]) == keep
+    np.testing.assert_allclose(res.df["z"], z[1:])
+    assert weights.id_order == ids[::-1]  # caller's graph wasn't mutated
+    fit = res.models[1]
+    b = np.asarray(fit.betas).ravel()
+    idx = {name: i for i, name in enumerate(fit.name_x)}
+    impact = res.impacts.set_index("term")
+    for name in ("log_initial", "z"):
+        derivative = np.linalg.solve(
+            eye - res.rho * dense,
+            b[idx[name]] * eye + b[idx[f"W_{name}"]] * dense,
+        )
+        direct = np.trace(derivative) / len(dense)
+        total = derivative.sum() / len(dense)
+        for effect, expected in (
+            ("direct", direct),
+            ("indirect", total - direct),
+            ("total", total),
+        ):
+            assert impact.loc[name, effect] == pytest.approx(expected, abs=1e-12)
+            se = float(impact.loc[name, f"se_{effect}"])
+            p = math.erfc(abs(expected / se) / math.sqrt(2))
+            assert se > 0
+            assert impact.loc[name, f"p_{effect}"] == pytest.approx(p)
+            assert bool(impact.loc[name, f"significant_{effect}"]) == (p < 0.05)
+
+
+def test_beta_spatial_alias_rejects_conflicts(sar_growth_panel, grid_gdf, grid_w):
+    import geometrics as gm
+
+    call = dict(df=sar_growth_panel, var="y", entity="unit", time="year", gdf=grid_gdf)
+    with pytest.raises(ValueError, match="conflicts"):
+        gm.analyze_beta_convergence(**call, spatial=True, model="ols")
+    with pytest.raises(ValueError, match="only one"):
+        gm.analyze_beta_convergence(**call, spatial=True, w=grid_w, weights=grid_w)

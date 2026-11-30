@@ -31,6 +31,7 @@ orders, which this package does not use, switch to ``'W2_'`` etc.).
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from typing import Any
 
@@ -321,6 +322,62 @@ def _check_slx_mask(
             )
 
 
+def _exact_multipliers(
+    w: np.ndarray, rhos: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Average trace and sum of A and AW, A = (I - rho W)^-1."""
+    from scipy.linalg import schur
+
+    # A and AW are rational functions of W. Their traces depend only on the
+    # eigenvalues, including for asymmetric or defective W.
+    n = len(w)
+    one = np.ones(n)
+    row_sums = w @ one
+    active = (np.abs(row_sums) > 1e-12).astype(float)
+    normalized = np.allclose(row_sums, active, rtol=0, atol=1e-12)
+    if normalized and np.allclose(w @ active, active, rtol=0, atol=1e-12):
+        # Normalized rows with no incoming edges to zero-row units, the usual
+        # contiguity case, have a closed form including disconnected islands.
+        eig = np.linalg.eigvals(w)
+        share = active.mean()
+        total_w = share / (1.0 - rhos)
+        total = (1.0 - share) + total_w
+    else:
+        # One Schur factorization avoids solving n-dimensional dense systems from
+        # scratch per draw and does not assume a well-conditioned eigenbasis.
+        t, q = schur(w, output="complex")
+        eig = np.diag(t)
+        rhs = q.conj().T @ one
+        lhs = one @ q
+        total = np.empty_like(rhos)
+        total_w = np.empty_like(rhos)
+        rhs_w = t @ rhs
+        for start in range(0, len(rhos), 512):
+            sl = slice(start, start + 512)
+            r = rhos[sl]
+            z = np.empty((n, len(r)), dtype=complex)
+            # A1 = (I - rho W)^-1 1, and AW1 uses the same triangular
+            # system with right-hand side W1 rather than dividing by rho.
+            zw = np.empty_like(z)
+            for i in range(n - 1, -1, -1):
+                denom = 1.0 - r * eig[i]
+                z[i] = (
+                    rhs[i] + r * np.einsum("k,kj->j", t[i, i + 1 :], z[i + 1 :])
+                ) / denom
+                zw[i] = (
+                    rhs_w[i] + r * np.einsum("k,kj->j", t[i, i + 1 :], zw[i + 1 :])
+                ) / denom
+            total[sl] = (lhs @ z).real / n
+            total_w[sl] = (lhs @ zw).real / n
+    resolvent = 1.0 / (1.0 - np.outer(rhos, eig))
+    return (
+        resolvent.real.mean(axis=1),
+        (resolvent * eig).real.mean(axis=1),
+        total,
+        total_w,
+    )
+
+
 def mc_impacts(
     model: Any,
     w_dense: np.ndarray,
@@ -342,7 +399,7 @@ def mc_impacts(
         direct_k   = adi(method, rho) * b_k
         indirect_k = total_k - direct_k
 
-    which is the paper notebooks' decomposition (matching Stata's ``estat impact``).
+    which is the legacy approximation used by earlier package versions.
     Because the weights are row-standardized the total is invariant to ``method``
     (``1 / (1 - rho)``); only the direct/indirect split depends on the average
     direct-impact multiplier.
@@ -372,7 +429,11 @@ def mc_impacts(
         Seed for the :class:`numpy.random.Generator` (draws are reproducible).
     method
         Average direct-impact multiplier method: ``'full'`` (default), ``'simple'``
-        or ``'power'`` (see :func:`adi`).
+        or ``'power'`` (see :func:`adi`). ``'exact'`` instead computes the trace
+        and sum of ``(I - rho W)^-1 (b_k I + g_k W)`` divided by n, including
+        zero-row islands and feedback from lagged regressors. For this method,
+        unstable coefficient draws are discarded, and standard errors are not
+        reported if fewer than 90% of draws are stable (or fewer than two).
 
     Returns
     -------
@@ -424,13 +485,62 @@ def mc_impacts(
     rho = betas[i_rho]
 
     n = w_dense.shape[0]
-    eigenvalues = np.linalg.eigvals(w_dense)
-    adi_point = adi(method, float(rho), eigenvalues, n, w_dense=w_dense)
-
     rng = np.random.default_rng(seed)
-    draws = rng.multivariate_normal(betas, vm, size=n_draws)
+    draws = rng.multivariate_normal(
+        betas, vm, size=n_draws, check_valid="raise" if method == "exact" else "warn"
+    )
     r_draws = draws[:, i_rho]
-    adi_draws = _adi_array(method, r_draws, eigenvalues, n, w_dense)
+    if method == "exact":
+        from geometrics._validation import GeometricsWarning
+
+        radius = np.max(np.abs(np.linalg.eigvals(w_dense)))
+        # ML_Lag searches rho in (-1, 1); also enforce stability for non-normalized W.
+        bound = min(1.0, 1.0 / radius) if radius > 0 else 1.0
+        if not abs(rho) < bound:
+            raise ValueError(
+                "mc_impacts: fitted rho is outside the stable multiplier domain"
+            )
+        keep = np.abs(r_draws) < bound
+        retained = int(keep.sum())
+        report_se = retained >= 2 and retained / n_draws >= 0.9
+        if not report_se:
+            warnings.warn(
+                f"mc_impacts: retained {retained}/{n_draws} stable draws; "
+                "withholding SDM impact standard errors because inference near "
+                "the spatial stability boundary is unreliable",
+                GeometricsWarning,
+                stacklevel=3,
+            )
+        elif retained < n_draws:
+            warnings.warn(
+                f"mc_impacts: retained {retained}/{n_draws} stable draws for SDM impacts",
+                GeometricsWarning,
+                stacklevel=3,
+            )
+        draws = draws[keep] if report_se else draws[:0]
+        r_draws = draws[:, i_rho]
+        adi_all, awi_all, ati_all, atw_all = _exact_multipliers(
+            w_dense, np.r_[rho, r_draws]
+        )
+        adi_point, adi_draws = adi_all[0], adi_all[1:]
+        awi_point, awi_draws = awi_all[0], awi_all[1:]
+        ati_point, ati_draws = ati_all[0], ati_all[1:]
+        atw_point, atw_draws = atw_all[0], atw_all[1:]
+    else:
+        report_se = True
+        eigenvalues = np.linalg.eigvals(w_dense)
+        adi_point = adi(method, float(rho), eigenvalues, n, w_dense=w_dense)
+        adi_draws = _adi_array(method, r_draws, eigenvalues, n, w_dense)
+        awi_point, awi_draws = 0.0, 0.0
+        ati_point, ati_draws = 1.0 / (1.0 - rho), 1.0 / (1.0 - r_draws)
+        atw_point, atw_draws = ati_point, ati_draws
+
+    def se(values: np.ndarray) -> float:
+        return (
+            float(values.std(ddof=1 if method == "exact" else 0))
+            if report_se
+            else float("nan")
+        )
 
     rows: list[dict[str, Any]] = []
     for name in names:
@@ -438,24 +548,24 @@ def mc_impacts(
         j_g = wx_idx.get(name)
         b = betas[i_b]
         g = betas[j_g] if j_g is not None else 0.0
-        total = (b + g) / (1.0 - rho)
-        direct = adi_point * b
+        total = ati_point * b + atw_point * g
+        direct = adi_point * b + awi_point * g
         indirect = total - direct
 
         d_draws = draws[:, i_b]
-        g_draws = draws[:, j_g] if j_g is not None else np.zeros(n_draws)
-        t_draws = (d_draws + g_draws) / (1.0 - r_draws)
-        deff_draws = adi_draws * d_draws
+        g_draws = draws[:, j_g] if j_g is not None else np.zeros(len(draws))
+        t_draws = ati_draws * d_draws + atw_draws * g_draws
+        deff_draws = adi_draws * d_draws + awi_draws * g_draws
         ieff_draws = t_draws - deff_draws
         rows.append(
             {
                 "term": name,
                 "direct": float(direct),
-                "se_direct": float(deff_draws.std()),
+                "se_direct": se(deff_draws),
                 "indirect": float(indirect),
-                "se_indirect": float(ieff_draws.std()),
+                "se_indirect": se(ieff_draws),
                 "total": float(total),
-                "se_total": float(t_draws.std()),
+                "se_total": se(t_draws),
             }
         )
     return pd.DataFrame(rows, columns=_IMPACT_COLUMNS)
