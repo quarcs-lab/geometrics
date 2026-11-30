@@ -2,8 +2,7 @@
 title: "Changelog"
 ---
 
-
-## Unreleased
+## 0.2.0
 
 - β-convergence accepts `spatial=True` for the Spatial Durbin model and
   `weights=` as an alias for `w=`. The default remains OLS without controls.
@@ -12,9 +11,6 @@ title: "Changelog"
   table reports p-values and 5% significance flags for all regressors.
 - Aligning a weighted cross-section preserves the original edge values
   instead of converting the retained graph to binary before normalization.
-
-## Unreleased
-
 - Add `load_bolivia343()`, estimated municipal GDP for 2012–2022 on the fixed
   2025 map343 geography, with INE-projection GDP per capita as the default. See the [construction and validation guide and Colab
   notebook](articles/bolivia343-construction.qmd).
