@@ -521,8 +521,8 @@ def _align_cross_section(
             # libpysal.w_subset constructs a binary graph, even if W was weighted.
             # Preserve and then retransform original edge values on the induced graph.
             kept_set = set(kept)
-            neighbors = {i: [] for i in kept}
-            weights = {i: [] for i in kept}
+            neighbors: dict[Any, list[Any]] = {i: [] for i in kept}
+            weights: dict[Any, list[float]] = {i: [] for i in kept}
             for i in kept:
                 for j, value in zip(
                     w.neighbors[i], w.transformations["O"][i], strict=True

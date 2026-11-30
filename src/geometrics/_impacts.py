@@ -531,7 +531,8 @@ def mc_impacts(
         eigenvalues = np.linalg.eigvals(w_dense)
         adi_point = adi(method, float(rho), eigenvalues, n, w_dense=w_dense)
         adi_draws = _adi_array(method, r_draws, eigenvalues, n, w_dense)
-        awi_point, awi_draws = 0.0, 0.0
+        awi_point = 0.0
+        awi_draws = np.zeros_like(r_draws)
         ati_point, ati_draws = 1.0 / (1.0 - rho), 1.0 / (1.0 - r_draws)
         atw_point, atw_draws = ati_point, ati_draws
 
