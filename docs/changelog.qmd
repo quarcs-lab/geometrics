@@ -2,6 +2,35 @@
 title: "Changelog"
 ---
 
+## Unreleased
+
+- `analyze_spatial_panel_model()` refuses inputs that used to return numbers without
+  meaning, with an error that names the problem:
+  - a regressor absorbed by the fixed effects or perfectly collinear with the
+    others, in the estimation sample (e.g. a time-only series in `durbin=`, whose
+    spatial lag equals itself, or a dummy for the dropped first period);
+  - duplicate `(entity, time)` rows that disagree (exact duplicates are dropped,
+    with a warning);
+  - a dynamic model on unequally spaced periods;
+  - covariates named `tau`/`psi`, the entity column, the outcome in `durbin=`,
+    repeated covariates, and infinite values.
+- Fixes in `analyze_spatial_panel_model()`:
+  - string periods sort by value ("10" after "9"), so dynamic lags pair the right
+    periods;
+  - the time-effects bias correction of dynamic models uses `1'G1/n`, which is right
+    for any weights. It used `1/(1 - rho)`, which holds only when every row of `W`
+    sums to one, and left `rho` uncorrected under binary weights;
+  - variable labels no longer rename model parameters (a covariate labelled like
+    `rho`);
+  - the time column can be a covariate (a trend), and `dkraay_lags`/`nsim` accept
+    integral floats. `options["dkraay_lags"]` records the lag actually used;
+  - a period with no data is dropped instead of dropping every unit, and the
+    Monte-Carlo impacts warn when too few draws are stationary.
+- `sandbox` lattices now have complete contiguity graphs. The cell edges drifted by
+  a rounding error, and `Queen`/`Rook` kept only 192 of the 420 links of an 8x8
+  lattice. `learn_spatial_spillovers` and `learn_omitted_spatial_lag` now default to
+  `side=15`, as `rho` on the denser graph needs more units.
+
 ## 0.2.1
 
 - Add `analyze_spatial_panel_model()`, fixed-effects spatial panel models in the

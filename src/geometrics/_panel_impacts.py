@@ -174,8 +174,25 @@ def panel_impacts(
             n_kept += len(draws)
             tries += 1
         all_draws = np.vstack(kept)[:nsim]
-        sims = impact_values(all_draws, names, w, terms, model=model, dynamic=dynamic)
-        se = sims.std(axis=0, ddof=1)
+        if len(all_draws) < nsim:
+            import warnings
+
+            from geometrics._validation import GeometricsWarning
+
+            warnings.warn(
+                f"only {len(all_draws)} of {nsim} Monte-Carlo draws fell inside the "
+                "stationary region; the impact standard errors rest on those draws"
+                + (" (none: use vceeffects='dm')" if len(all_draws) < 2 else ""),
+                GeometricsWarning,
+                stacklevel=3,
+            )
+        if len(all_draws) < 2:
+            se = np.full(point.shape, np.nan)
+        else:
+            sims = impact_values(
+                all_draws, names, w, terms, model=model, dynamic=dynamic
+            )
+            se = sims.std(axis=0, ddof=1)
     else:
         raise ValueError(f"unknown impact standard-error method {method!r}")
 

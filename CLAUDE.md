@@ -85,9 +85,10 @@ Users provide:
   printed tables (regenerate with the do-files there, then
   `uv run python tools/build_xsmle_fixtures.py`); `tests/_xsmle_reference.py`
   reproduces the xsmle conventions geometrics deliberately does not adopt.
-- `lattice_gdf` cells use `x0 + step` edges, so with the default 0.1 step the far
-  corner cell is a queen island (floating-point drift). Tests that need rows summing
-  to one build weights with `make_weights` (which attaches islands).
+- `lattice_gdf` computes every cell edge from its index (`lon0 + i * step`), so
+  neighbouring cells share bit-identical vertices and `Queen`/`Rook` see the full
+  lattice graph. Never build edges as `x0 + step`: the float drift silently drops
+  most contiguity links (an 8x8 queen lattice kept 192 of its 420).
 
 ## Version sync
 
