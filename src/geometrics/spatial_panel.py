@@ -529,7 +529,8 @@ def analyze_spatial_panel_model(
         ``floor(4 (T/100)^(2/9))``.
     vceeffects
         Impact standard errors: ``"sim"`` (Monte-Carlo, default) or ``"dm"`` (delta
-        method).
+        method). Point impacts are evaluated at the estimates either way (xsmle's
+        ``vceeffects(sim)`` prints the mean of its draws instead).
     nsim
         Monte-Carlo draws for ``vceeffects="sim"``.
     seed

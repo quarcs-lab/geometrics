@@ -175,7 +175,11 @@ sdm.impacts.round(4)
 
 `vceeffects="sim"` (the default) draws standard errors by Monte Carlo from the
 estimated variance. `"dm"` uses the delta method, which is deterministic and
-matches `xsmle`'s `vceeffects(dm)`. The point estimates are analytic either way.
+matches `xsmle`'s `vceeffects(dm)`. The point estimates are the impacts at the
+estimates either way. `xsmle`'s `vceeffects(sim)` instead prints the mean of its
+draws as the point impact. Long-run impacts are nonlinear in $\tau$, $\psi$ and
+$\rho$, so for a dynamic model that mean can sit noticeably above the impact at the
+estimates.
 
 ## Does the SDM simplify?
 
@@ -285,9 +289,15 @@ vs_xsmle(dk, "vce_sdm_ind_dkraay2")
 | `leeyu` with time effects | switches to unit effects | textbook Lee-Yu transformation |
 | Dynamic bias correction | symmetric-matrix inverses, unit-root term on every parameter, no time-effects term | exact inverses, Yu-de Jong-Lee and Lee-Yu (2010b) terms |
 | SAC with unit effects | prints $\sigma^2 T/(T-1)$ | prints $\sigma^2$ (same log-likelihood and variance) |
+| Point impacts with `vceeffects(sim)` | mean of the simulation draws | impacts at the estimates (as `xsmle`'s `dm` and `none`) |
 
 Everything else (models, unit-effects estimates, variances, R², fixed effects,
-impacts and Wald tests) reproduces `xsmle`.
+impacts and Wald tests) reproduces `xsmle`. That includes the simulated examples of
+Belotti, Hughes and Piano Mortari (2017, section 4.1), whose printed output
+geometrics reproduces with one exception. For the dynamic SDM the paper prints a
+log-likelihood of −2396.3051. That is the likelihood at the bias-corrected
+estimates. `xsmle` 1.4.5 and geometrics report the uncorrected QML value,
+−2380.6311.
 
 ## Try it
 

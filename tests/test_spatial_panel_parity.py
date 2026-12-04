@@ -15,6 +15,10 @@ output into the CSVs read here). Three kinds of check appear below:
 * **Textbook checks** for the Lee-Yu time and two-way transformation, which xsmle
   does not implement: an explicit orthonormal transformation must give the same
   log-likelihood.
+
+The data are the cigarette panel, the paper's electricity application (section 4.2),
+a 2022 workshop panel and the paper's simulated data (section 4.1), whose printed
+output the engine also reproduces.
 """
 
 from __future__ import annotations
@@ -83,6 +87,59 @@ def _aligned(fit, run: str, params: np.ndarray | None = None):
     pos = [fit.index(eq, term) for eq, term in _xsmle_names(run)]
     se = np.sqrt(np.diag(fit.vcov))
     return params[pos], se[pos]
+
+
+def _assert_impacts_match(
+    tab: pd.DataFrame, run: str, *, rtol_se: float = 1e-4
+) -> None:
+    """Point impacts and SEs of ``tab`` equal xsmle's ``SR_``/``LR_`` rows of ``run``."""
+    ref = impacts(run).set_index(["eq", "term"])
+    prefix = {"static": "LR", "short_run": "SR", "long_run": "LR"}
+    for _, row in tab.iterrows():
+        pre = prefix[row["horizon"]]
+        for kind in ("direct", "indirect", "total"):
+            target = ref.loc[(f"{pre}_{kind.capitalize()}", row["term"])]
+            assert row[kind] == pytest.approx(target["b"], rel=2e-6, abs=1e-10)
+            assert row["se_" + kind] == pytest.approx(target["se"], rel=rtol_se)
+
+
+def _impacts_at_xsmle_estimates(run: str, w: np.ndarray, terms, model: str):
+    """Dynamic impacts evaluated at xsmle's own estimates and variance matrix."""
+    b = estimates(run)
+    v = pd.read_csv(FIXTURES / "vcov.csv")
+    v = v[v["run"] == run].pivot(index="row", columns="col", values="value")
+    keys = [f"{eq}:{term}" for eq, term in zip(b["eq"], b["term"], strict=True)]
+    return panel_impacts(
+        b["b"].to_numpy(),
+        v.loc[keys, keys].to_numpy(),
+        _xsmle_names(run),
+        w,
+        list(terms),
+        model=model,
+        dynamic=True,
+        bounds=(-1e6, 1e6),
+        method="dm",
+    )
+
+
+def _qml_hessian(y, x, w, *, model, fe_type, dlag, names_x, params):
+    """Observed Hessian of the dynamic QML objective at ``params``."""
+    k_x = x.shape[2]
+    design, _, _ = _build_design(
+        y,
+        x,
+        w,
+        model=model,
+        fe_type=fe_type,
+        leeyu=False,
+        dlag=dlag,
+        names_x=list(names_x),
+        bmask=[True] * k_x,
+        dmask=[True] * k_x,
+    )
+    k = design.z.shape[1]
+    _, hess = _score_hessian(design, params[:k], params[k], 0.0, params[-1])
+    return hess
 
 
 STATIC_IND = [
@@ -156,12 +213,7 @@ def test_static_impacts_match_xsmle_delta_method(cig, run, model):
         bounds=_bounds(np.linalg.eigvals(w).astype(complex)),
         method="dm",
     )
-    target = impacts(run).set_index(["eq", "term"])
-    for _, row in tab.iterrows():
-        for kind in ("direct", "indirect", "total"):
-            ref = target.loc[(f"LR_{kind.capitalize()}", row["term"])]
-            assert row[kind] == pytest.approx(ref["b"], rel=2e-6, abs=1e-10)
-            assert row["se_" + kind] == pytest.approx(ref["se"], rel=1e-4)
+    _assert_impacts_match(tab, run)
 
 
 # ---------------------------------------------------------------------------
@@ -547,21 +599,9 @@ DYNAMIC_IND = [
 
 def _hessian(cig, model, dlag, params):
     y, x, w, _, _ = cig
-    design, _, _ = _build_design(
-        y,
-        x,
-        w,
-        model=model,
-        fe_type="ind",
-        leeyu=False,
-        dlag=dlag,
-        names_x=XN,
-        bmask=[True, True],
-        dmask=[True, True],
+    return _qml_hessian(
+        y, x, w, model=model, fe_type="ind", dlag=dlag, names_x=XN, params=params
     )
-    k = design.z.shape[1]
-    _, hess = _score_hessian(design, params[:k], params[k], 0.0, params[-1])
-    return hess
 
 
 @pytest.mark.parametrize(("run", "model", "dlag"), DYNAMIC_IND)
@@ -675,31 +715,305 @@ def test_dynamic_fit_statistics_use_the_corrected_estimates(cig, run, model, dla
 def test_dynamic_impacts_match_xsmle_at_its_estimates(cig, run, model):
     """Short- and long-run impact formulas (point values and delta-method SEs)."""
     _, _, w, _, _ = cig
-    b = estimates(run)
-    names = _xsmle_names(run)
-    v = pd.read_csv(FIXTURES / "vcov.csv")
-    v = v[v["run"] == run].pivot(index="row", columns="col", values="value")
-    keys = [f"{eq}:{term}" for eq, term in zip(b["eq"], b["term"], strict=True)]
-    tab = panel_impacts(
-        b["b"].to_numpy(),
-        v.loc[keys, keys].to_numpy(),
-        names,
-        w,
-        XN,
-        model=model,
-        dynamic=True,
-        bounds=(-1e6, 1e6),
-        method="dm",
+    _assert_impacts_match(_impacts_at_xsmle_estimates(run, w, XN, model), run)
+
+
+# ---------------------------------------------------------------------------
+# the paper's simulated data (Belotti, Hughes & Piano Mortari 2017, section 4.1)
+# ---------------------------------------------------------------------------
+
+SIM_X = ["x1", "x2", "x3"]
+
+
+@pytest.fixture(scope="module")
+def sims():
+    """sim1: SDM data on n = 188, T = 5; sim2: dynamic SDM on a 14 x 14 rook lattice."""
+    out = {}
+    for tag in ("sim1", "sim2"):
+        y, x, ids, _ = read_panel(f"{tag}_data.csv", "id", "t", "y", SIM_X)
+        out[tag] = (y, x, read_w(f"{tag}_W.csv", ids), ids)
+    return out
+
+
+@pytest.mark.parametrize(
+    ("run", "model"),
+    [
+        ("sim1_sdm_fe_ind", "sdm"),
+        ("sim1_sdm_fe_ind_eff", "sdm"),
+        ("sim1_sac_fe_ind", "sac"),
+        ("sim2_sdm_static_dm", "sdm"),
+    ],
+)
+def test_simulated_static_runs_match_xsmle(sims, run, model):
+    y, x, w, _ = sims[run[:4]]
+    assert converged(run)
+    fit = fit_spatial_panel(y, x, w, model=model, fe_type="ind", x_names=SIM_X)
+    b, se = _aligned(fit, run)
+    rtol = 2e-6
+    if model == "sac":
+        # xsmle prints sigma2_e * T/(T-1) for the direct SAC. Its (rho, lambda) surface
+        # is flat here (the log-likelihoods agree to 1e-10), so rho agrees only to
+        # xsmle's convergence tolerance.
+        b = b.copy()
+        b[-1] *= fit.n_periods / (fit.n_periods - 1)
+        rtol = 1e-5
+    target = estimates(run)
+    np.testing.assert_allclose(b, target["b"], rtol=rtol, atol=1e-9)
+    np.testing.assert_allclose(se, target["se"], rtol=rtol)
+    s = scalars(run)
+    assert fit.log_likelihood == pytest.approx(s["ll"], abs=1e-6)
+    assert fit.n_obs == int(s["N"])
+    assert (fit.r2_within, fit.r2_between, fit.r2_overall) == pytest.approx(
+        (s["r2_w"], s["r2_b"], s["r2"]), abs=1e-7
     )
-    ref = impacts(run).set_index(["eq", "term"])
-    prefix = {"short_run": "SR", "long_run": "LR"}
-    for _, row in tab.iterrows():
-        for kind in ("direct", "indirect", "total"):
-            target = ref.loc[
-                (f"{prefix[row['horizon']]}_{kind.capitalize()}", row["term"])
-            ]
-            assert row[kind] == pytest.approx(target["b"], rel=1e-6, abs=1e-10)
-            assert row["se_" + kind] == pytest.approx(target["se"], rel=1e-4)
+    assert fit.intercept == pytest.approx(s["a_avg"], abs=1e-6)
+    if not impacts(run).empty:
+        tab = panel_impacts(
+            fit.params,
+            fit.vcov,
+            fit.names,
+            w,
+            SIM_X,
+            model=model,
+            dynamic=False,
+            bounds=_bounds(np.linalg.eigvals(w).astype(complex)),
+            method="dm",
+        )
+        _assert_impacts_match(tab, run)
+
+
+def test_simulated_fixed_effects_match_xsmle_predict_a(sims):
+    y, x, w, ids = sims["sim1"]
+    fit = fit_spatial_panel(y, x, w, model="sdm", fe_type="ind", x_names=SIM_X)
+    alpha = pd.read_csv(FIXTURES / "alpha.csv")
+    alpha = alpha[alpha["run"] == "sim1_sdm_fe_ind"].set_index("id").loc[ids, "alpha"]
+    np.testing.assert_allclose(fit.alpha, alpha.to_numpy(), atol=1e-6)
+
+
+def test_simulated_two_way_sdm_follows_the_documented_convention(sims):
+    """xsmle's demean-then-lag objective; the exact likelihood is higher."""
+    y, x, w, _ = sims["sim1"]
+    run = "sim1_sdm_fe_both"
+    target = estimates(run)
+    design, _ = xsmle_design(y, x, w, model="sdm", fe_type="both")
+    b = target.set_index("term")["b"]
+    k = design.z.shape[1]
+    ll = _full_ll(design, target["b"].to_numpy()[:k], b["rho"], 0.0, b["sigma2_e"])
+    assert ll == pytest.approx(scalars(run)["ll"], abs=1e-6)
+    fit = fit_spatial_panel(y, x, w, model="sdm", fe_type="both", x_names=SIM_X)
+    assert fit.log_likelihood > scalars(run)["ll"]
+    ours, se = _aligned(fit, run)
+    np.testing.assert_allclose(ours, target["b"], rtol=1e-3)
+    np.testing.assert_allclose(se, target["se"], rtol=1e-3)
+
+
+SIM_DYNAMIC = [
+    ("sim2_dsdm_dlag1_dm", "sdm", 1),
+    ("sim2_dsdm_dlag2_dm", "sdm", 2),
+    ("sim2_dsdm_dlag3_dm", "sdm", 3),
+    ("sim2_dsar_dlag3_dm", "sar", 3),
+]
+
+
+@pytest.mark.parametrize(("run", "model", "dlag"), SIM_DYNAMIC)
+def test_simulated_dynamic_runs_match_xsmle(sims, run, model, dlag):
+    """QML stage exact; xsmle's correction reproduced; the engine's within 0.2%.
+
+    The rook W is row-standardized, hence asymmetric. xsmle's symmetric-matrix
+    inverses then differ from the engine's exact ones, which moves the corrected
+    estimates by a few parts in ten thousand.
+    """
+    y, x, w, _ = sims["sim2"]
+    assert converged(run)
+    fit = fit_spatial_panel(
+        y, x, w, model=model, fe_type="ind", dlag=dlag, x_names=SIM_X
+    )
+    target = estimates(run)
+    _, se = _aligned(fit, run)
+    np.testing.assert_allclose(se, target["se"], rtol=2e-6)
+    s = scalars(run)
+    assert fit.log_likelihood == pytest.approx(s["ll"], abs=1e-6)
+    assert fit.n_obs == int(s["N"])
+    assert fit.unit_root == 0
+    raw = fit.params_uncorrected
+    hess = _qml_hessian(
+        y, x, w, model=model, fe_type="ind", dlag=dlag, names_x=SIM_X, params=raw
+    )
+    corrected, m = xsmle_bias_correction(
+        raw, fit.names, w, hess, n_periods=fit.n_periods
+    )
+    assert m == 0
+    b, _ = _aligned(fit, run, corrected)
+    np.testing.assert_allclose(b, target["b"], rtol=1e-6, atol=1e-9)
+    ours, _ = _aligned(fit, run)
+    np.testing.assert_allclose(ours, target["b"], rtol=2e-3)
+
+
+@pytest.mark.parametrize(
+    ("run", "model"), [("sim2_dsdm_dlag3_dm", "sdm"), ("sim2_dsar_dlag3_dm", "sar")]
+)
+def test_simulated_dynamic_impacts_match_xsmle_at_its_estimates(sims, run, model):
+    _, _, w, _ = sims["sim2"]
+    _assert_impacts_match(_impacts_at_xsmle_estimates(run, w, SIM_X, model), run)
+
+
+def test_simulated_dynamic_two_way_differs_only_by_the_time_effects_term(sims):
+    """xsmle's own correction applied to the engine's two-way QML fit reproduces xsmle.
+
+    The QML stages agree. xsmle 1.4.5 then applies only the unit-effects
+    (Yu, de Jong & Lee) term; geometrics adds the Lee & Yu (2010b) time-effects term,
+    which is the whole remaining difference.
+    """
+    y, x, w, _ = sims["sim2"]
+    run = "sim2_dsdm_dlag3_both_dm"
+    fit = fit_spatial_panel(y, x, w, model="sdm", fe_type="both", dlag=3, x_names=SIM_X)
+    target = estimates(run)
+    _, se = _aligned(fit, run)
+    np.testing.assert_allclose(se, target["se"], rtol=1e-5)
+    assert fit.log_likelihood >= scalars(run)["ll"] - 1e-8
+    raw = fit.params_uncorrected
+    hess = _qml_hessian(
+        y, x, w, model="sdm", fe_type="both", dlag=3, names_x=SIM_X, params=raw
+    )
+    xs_corrected, m = xsmle_bias_correction(
+        raw, fit.names, w, hess, n_periods=fit.n_periods
+    )
+    assert m == 0
+    b, _ = _aligned(fit, run, xs_corrected)
+    np.testing.assert_allclose(b, target["b"], rtol=1e-5, atol=1e-9)
+    ours, _ = _aligned(fit, run)
+    assert not np.allclose(ours, target["b"], rtol=1e-2)  # the time-effects term
+
+
+def test_xsmle_simulated_impacts_report_the_mean_of_the_draws(sims):
+    """``vceeffects(sim)`` prints draw means as point impacts; geometrics does not.
+
+    The options leave the coefficients unchanged. ``vceeffects(none)`` and
+    ``vceeffects(dm)`` report the impacts at the estimates, which is what geometrics
+    reports for every ``vceeffects``. With ``vceeffects(sim)``, xsmle reports instead
+    the mean of its simulated impacts. Those means match the mean of independent
+    draws within Monte Carlo error, and the long-run means sit visibly above the
+    impacts at the estimates.
+    """
+    from geometrics._panel_impacts import impact_values
+
+    _, _, w, _ = sims["sim2"]
+    base = estimates("sim2_dsdm_dlag3_dm")
+    for run in ("sim2_dsdm_dlag3_none", "sim2_dsdm_dlag3_sim"):
+        np.testing.assert_allclose(estimates(run)["b"], base["b"], rtol=1e-12)
+    analytic = impacts("sim2_dsdm_dlag3_dm").set_index(["eq", "term"])["b"]
+    none = impacts("sim2_dsdm_dlag3_none").set_index(["eq", "term"])["b"]
+    np.testing.assert_allclose(none.loc[analytic.index], analytic, rtol=1e-8)
+
+    v = pd.read_csv(FIXTURES / "vcov.csv")
+    v = v[v["run"] == "sim2_dsdm_dlag3_dm"].pivot(
+        index="row", columns="col", values="value"
+    )
+    keys = [f"{eq}:{term}" for eq, term in zip(base["eq"], base["term"], strict=True)]
+    root = np.linalg.cholesky(v.loc[keys, keys].to_numpy())
+    rng = np.random.default_rng(20250620)
+    draws = base["b"].to_numpy() + rng.standard_normal((1000, len(keys))) @ root.T
+    vals = impact_values(
+        draws, _xsmle_names("sim2_dsdm_dlag3_dm"), w, SIM_X, model="sdm", dynamic=True
+    )
+    mean, sd = vals.mean(axis=0), vals.std(axis=0)
+    sim = impacts("sim2_dsdm_dlag3_sim").set_index(["eq", "term"])["b"]
+    gaps = []
+    for h, pre in enumerate(("SR", "LR")):
+        for j, term in enumerate(SIM_X):
+            for kk, kind in enumerate(("Direct", "Indirect", "Total")):
+                key = (f"{pre}_{kind}", term)
+                # xsmle uses 500 draws by default; allow 4 combined Monte Carlo SEs
+                tol = 4.0 * sd[h, j, kk] * math.sqrt(1 / 1000 + 1 / 500)
+                assert abs(sim[key] - mean[h, j, kk]) < tol
+                gaps.append(abs(sim[key] - analytic[key]))
+    assert max(gaps) > 0.05
+
+
+# Printed in Belotti, Hughes & Piano Mortari (2017), section 4.1.
+PAPER_SIM1_SDM = {
+    "ll": -1204.1194,
+    "rho": 0.2274947,
+    "sigma2_e": 0.7500305,
+    "x1": 0.5456416,
+}
+PAPER_SIM1_SAC = {
+    "ll": -1290.9574,
+    "rho": -0.134535,
+    "lambda": 0.4760945,
+    "sigma2_e": 1.073918,  # sigma2_e * T/(T-1), as xsmle prints it
+}
+PAPER_SIM2_DSDM = {
+    "tau": 0.278483,
+    "psi": 0.3371464,
+    "rho": 0.152554,
+    "sigma2_e": 0.9612217,
+    "r2": (0.3876, 0.9108, 0.8354),
+    "a_avg": 0.0708,
+    "ll": -2396.3051,  # the likelihood at the bias-corrected estimates (see below)
+}
+
+
+def test_engine_reproduces_the_papers_printed_simulation_output(sims):
+    y, x, w, _ = sims["sim1"]
+    sdm = fit_spatial_panel(y, x, w, model="sdm", fe_type="ind", x_names=SIM_X)
+    assert sdm.log_likelihood == pytest.approx(PAPER_SIM1_SDM["ll"], abs=5e-5)
+    for eq, term in (("Spatial", "rho"), ("Variance", "sigma2_e"), ("Main", "x1")):
+        assert sdm.get(eq, term) == pytest.approx(PAPER_SIM1_SDM[term], abs=5e-7)
+
+    sac = fit_spatial_panel(y, x, w, model="sac", fe_type="ind", x_names=SIM_X)
+    assert sac.log_likelihood == pytest.approx(PAPER_SIM1_SAC["ll"], abs=5e-5)
+    assert sac.get("Spatial", "rho") == pytest.approx(PAPER_SIM1_SAC["rho"], abs=2e-6)
+    assert sac.get("Spatial", "lambda") == pytest.approx(
+        PAPER_SIM1_SAC["lambda"], abs=2e-6
+    )
+    scaled = sac.get("Variance", "sigma2_e") * sac.n_periods / (sac.n_periods - 1)
+    assert scaled == pytest.approx(PAPER_SIM1_SAC["sigma2_e"], abs=5e-6)
+
+    # The dynamic table agrees with xsmle 1.4.5 except the log-likelihood: the
+    # paper's xsmle printed it at the bias-corrected estimates, xsmle 1.4.5 (and
+    # geometrics) report the uncorrected QML value.
+    y, x, w, _ = sims["sim2"]
+    dyn = fit_spatial_panel(y, x, w, model="sdm", fe_type="ind", dlag=3, x_names=SIM_X)
+    xs = dict(
+        zip(
+            _xsmle_names("sim2_dsdm_dlag3_dm"),
+            estimates("sim2_dsdm_dlag3_dm")["b"],
+            strict=True,
+        )
+    )
+    for eq, term in (
+        ("Main", "tau"),
+        ("Main", "psi"),
+        ("Spatial", "rho"),
+        ("Variance", "sigma2_e"),
+    ):
+        assert xs[(eq, term)] == pytest.approx(PAPER_SIM2_DSDM[term], abs=5e-7)
+    s = scalars("sim2_dsdm_dlag3_dm")
+    assert (s["r2_w"], s["r2_b"], s["r2"]) == pytest.approx(
+        PAPER_SIM2_DSDM["r2"], abs=5e-5
+    )
+    assert s["a_avg"] == pytest.approx(PAPER_SIM2_DSDM["a_avg"], abs=5e-5)
+    design, names, _ = _build_design(
+        y,
+        x,
+        w,
+        model="sdm",
+        fe_type="ind",
+        leeyu=False,
+        dlag=3,
+        names_x=SIM_X,
+        bmask=[True] * 3,
+        dmask=[True] * 3,
+    )
+    at = np.array([xs[name] for name in names])
+    k = design.z.shape[1]
+    ll_corrected = _full_ll(
+        design, at[:k], xs[("Spatial", "rho")], 0.0, xs[("Variance", "sigma2_e")]
+    )
+    assert ll_corrected == pytest.approx(PAPER_SIM2_DSDM["ll"], abs=5e-5)
+    assert dyn.log_likelihood == pytest.approx(s["ll"], abs=1e-6)
+    assert dyn.log_likelihood > ll_corrected + 10
 
 
 def test_demean_projects_out_both_effects():

@@ -81,7 +81,8 @@ Users provide:
   β-convergence, planted Markov chain); result-surface tests (frozen, fig traces,
   interpret() has no causal words); paper-parity tests against the India Table 1.
 - `analyze_spatial_panel_model` is pinned to genuine Stata `xsmle` 1.4.5 output in
-  `tests/fixtures/xsmle` (regenerate with the do-files there, then
+  `tests/fixtures/xsmle`, including the paper's section 4.1 simulated data and its
+  printed tables (regenerate with the do-files there, then
   `uv run python tools/build_xsmle_fixtures.py`); `tests/_xsmle_reference.py`
   reproduces the xsmle conventions geometrics deliberately does not adopt.
 - `lattice_gdf` cells use `x0 + step` edges, so with the default 0.1 step the far
