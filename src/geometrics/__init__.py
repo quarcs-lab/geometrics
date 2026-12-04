@@ -23,7 +23,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 # Public name -> submodule that defines it. The single source of truth for lazy loading;
 # ``__getattr__`` imports the submodule on first attribute access and caches the result.
@@ -51,6 +51,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "analyze_spatial_diagnostics",
         "analyze_spatial_model_by_weights",
     ),
+    "geometrics.spatial_panel": ("analyze_spatial_panel_model",),
     "geometrics.distribution_dynamics": (
         "analyze_markov_transitions",
         "analyze_spatial_markov",
@@ -66,6 +67,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "learn_lisa_clusters",
         "learn_spatial_spillovers",
         "learn_omitted_spatial_lag",
+        "learn_spatial_panel_effects",
         "learn_beta_convergence",
         "learn_sigma_convergence",
         "learn_convergence_clubs",
@@ -94,6 +96,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "SpatialModelResult",
         "SpatialDiagnosticsResult",
         "WeightsRobustnessResult",
+        "SpatialPanelModelResult",
         "MarkovTransitionsResult",
         "SpatialMarkovResult",
         "InequalityOverTimeResult",
@@ -131,6 +134,8 @@ __all__ = [
     "analyze_spatial_model",
     "analyze_spatial_diagnostics",
     "analyze_spatial_model_by_weights",
+    # spatial panel models (xsmle)
+    "analyze_spatial_panel_model",
     # distribution dynamics (giddy)
     "analyze_markov_transitions",
     "analyze_spatial_markov",
@@ -147,6 +152,7 @@ __all__ = [
     "learn_lisa_clusters",
     "learn_spatial_spillovers",
     "learn_omitted_spatial_lag",
+    "learn_spatial_panel_effects",
     "learn_beta_convergence",
     "learn_sigma_convergence",
     "learn_convergence_clubs",
@@ -184,6 +190,7 @@ __all__ = [
     "SpatialModelResult",
     "SpatialDiagnosticsResult",
     "WeightsRobustnessResult",
+    "SpatialPanelModelResult",
     "MarkovTransitionsResult",
     "SpatialMarkovResult",
     "InequalityOverTimeResult",
@@ -246,6 +253,7 @@ if TYPE_CHECKING:
         SpatialDiagnosticsResult,
         SpatialMarkovResult,
         SpatialModelResult,
+        SpatialPanelModelResult,
         TheilDecompositionResult,
         WeightsRobustnessResult,
     )
@@ -280,6 +288,7 @@ if TYPE_CHECKING:
         learn_sigma_convergence,
         learn_spatial_autocorrelation,
         learn_spatial_markov,
+        learn_spatial_panel_effects,
         learn_spatial_spillovers,
         learn_spatial_weights,
         learn_theil_decomposition,
@@ -293,4 +302,5 @@ if TYPE_CHECKING:
         analyze_spatial_model,
         analyze_spatial_model_by_weights,
     )
+    from geometrics.spatial_panel import analyze_spatial_panel_model
     from geometrics.weights import explore_connectivity_map, make_weights

@@ -79,6 +79,13 @@ def _specs() -> list[tuple]:
         ("Spatial model", "🧮", "spatial_model", pa.page_spatial_model, None),
         ("Weights robustness", "⚖️", "by_weights", pa.page_by_weights, None),
         (
+            "Spatial panel model",
+            "🧱",
+            "spatial_panel",
+            pa.page_spatial_panel,
+            _periods_at_least(3),
+        ),
+        (
             "Distribution dynamics",
             "🔁",
             "markov",
@@ -107,6 +114,7 @@ MODULE_OF: dict[str, str] = {
     "clubs": "analyze",
     "spatial_model": "analyze",
     "by_weights": "analyze",
+    "spatial_panel": "analyze",
     "markov": "analyze",
     "inequality": "analyze",
     "gwr": "analyze",

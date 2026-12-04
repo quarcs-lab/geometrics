@@ -30,8 +30,8 @@ notebook:
 | Module | What it does | Docs | App | Colab |
 |---|---|---|---|---|
 | 🗺️ **Explore** | Choropleths, weights, Moran/LISA, space-time views | [Explore](https://quarcs-lab.github.io/geometrics/explore.html) | [explore app](https://geometrics-explore.streamlit.app/) | [explore.ipynb](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/explore.ipynb) |
-| 🧮 **Analyze** | β/σ/club convergence, spatial models with impacts, Markov, inequality, GWR | [Analyze](https://quarcs-lab.github.io/geometrics/analyze.html) | [analyze app](https://geometrics-analyze.streamlit.app/) | [analyze.ipynb](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/analyze.ipynb) |
-| 📚 **Learn** | 11 `learn_*` concept sandboxes + a 30-topic explainer index; `.interpret()` / `.explain()` on every result | [Learn](https://quarcs-lab.github.io/geometrics/learn.html) | [learn app](https://geometrics-learn.streamlit.app/) | [learn.ipynb](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/learn.ipynb) |
+| 🧮 **Analyze** | β/σ/club convergence, spatial models with impacts, spatial panel models, Markov, inequality, GWR | [Analyze](https://quarcs-lab.github.io/geometrics/analyze.html) | [analyze app](https://geometrics-analyze.streamlit.app/) | [analyze.ipynb](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/analyze.ipynb) |
+| 📚 **Learn** | 12 `learn_*` concept sandboxes + a 30-topic explainer index; `.interpret()` / `.explain()` on every result | [Learn](https://quarcs-lab.github.io/geometrics/learn.html) | [learn app](https://geometrics-learn.streamlit.app/) | [learn.ipynb](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/learn.ipynb) |
 
 ## The data model: three inputs
 
@@ -101,7 +101,9 @@ res.fig                                      # convergence scatter
   club maps
 - **Spatial econometrics** — the spreg suite (`analyze_spatial_model`), LM diagnostics
   with a model recommendation (`analyze_spatial_diagnostics`), alternative-weights
-  robustness (`analyze_spatial_model_by_weights`)
+  robustness (`analyze_spatial_model_by_weights`), and fixed-effects spatial panel
+  models following Stata's xsmle (`analyze_spatial_panel_model`: SAR / SDM / SEM /
+  SDEM / SAC, unit/time/two-way effects, Lee-Yu, dynamic lags, robust variances)
 - **Distribution dynamics** — Markov and spatial Markov transition analysis
   (`analyze_markov_transitions`, `analyze_spatial_markov`)
 - **Inequality** — Gini/Theil trends with spatial decomposition
@@ -109,7 +111,7 @@ res.fig                                      # convergence scatter
   (`analyze_theil_decomposition`)
 - **Local models** — GWR and multiscale GWR with mapped local coefficients
   (`analyze_gwr`, `analyze_mgwr`)
-- **Concept sandboxes** — 11 `learn_*` teaching functions that simulate data from a
+- **Concept sandboxes** — 12 `learn_*` teaching functions that simulate data from a
   known DGP so you can watch each estimator recover a planted parameter
   (`learn_spatial_autocorrelation`, `learn_spatial_spillovers`,
   `learn_beta_convergence`, ...)

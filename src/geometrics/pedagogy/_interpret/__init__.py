@@ -40,6 +40,7 @@ _SUBMODULES = {
     "interpret_spatial_model": "_spatial_models",
     "interpret_spatial_diagnostics": "_spatial_models",
     "interpret_weights_robustness": "_spatial_models",
+    "interpret_spatial_panel_model": "_spatial_panel",
     "interpret_markov_transitions": "_dynamics",
     "interpret_spatial_markov": "_dynamics",
     "interpret_inequality_over_time": "_inequality",

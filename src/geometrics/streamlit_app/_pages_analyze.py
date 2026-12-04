@@ -13,6 +13,7 @@ __all__ = [
     "page_clubs",
     "page_spatial_model",
     "page_by_weights",
+    "page_spatial_panel",
     "page_markov",
     "page_inequality",
     "page_gwr",
@@ -20,6 +21,23 @@ __all__ = [
 
 _BETA_MODELS = ("ols", "sar", "sem", "slx", "sdm")
 _SPREG_MODELS = ("ols", "lag", "error", "slx", "durbin", "durbin_error")
+_PANEL_MODELS = ("sdm", "sar", "sem", "sdem", "sac", "ols")
+_PANEL_FE = {
+    "both": "Unit + time effects",
+    "ind": "Unit effects",
+    "time": "Time effects",
+}
+_PANEL_DLAG = {
+    0: "Static",
+    1: "τ y(t-1)",
+    2: "ψ W y(t-1)",
+    3: "τ y(t-1) + ψ W y(t-1)",
+}
+_PANEL_VCE = {
+    "oim": "Observed information",
+    "cluster": "Clustered by unit",
+    "dkraay": "Driscoll-Kraay",
+}
 
 
 def page_convergence(active: Active) -> None:
@@ -152,6 +170,90 @@ def page_spatial_model(active: Active) -> None:
             st.markdown(f"**Recommendation: `{diag.recommendation}`**")
             st.text(diag.reasoning)
             st.dataframe(diag.df, width="stretch", hide_index=True)
+
+
+def _within_varying(active: Active) -> list[str]:
+    """Numeric variables that change over time within at least one unit."""
+    spread = active.df.groupby(active.entity)[list(active.numeric_vars)].std()
+    return [v for v in active.numeric_vars if float(spread[v].max(skipna=True)) > 0.0]
+
+
+def page_spatial_panel(active: Active) -> None:
+    """Fixed-effects spatial panel models (xsmle conventions) with impacts."""
+    st.header("Spatial panel model")
+    varying = _within_varying(active)
+    c1, c2, c3 = st.columns([2, 2, 1])
+    with c1:
+        outcome = _pick_var(active, key="sp_outcome", label="Outcome")
+    with c2:
+        options = [v for v in varying if v != outcome]
+        covariates = st.multiselect(
+            "Covariates (vary over time)",
+            options,
+            default=options[:1],
+            key="sp_covs",
+            format_func=active.label,
+        )
+    with c3:
+        model = st.selectbox("Model", _PANEL_MODELS, key="sp_model")
+    c4, c5, c6 = st.columns([2, 2, 2])
+    with c4:
+        fe_type = st.selectbox(
+            "Fixed effects",
+            list(_PANEL_FE),
+            format_func=lambda k: _PANEL_FE[k],
+            key="sp_fe",
+        )
+    with c5:
+        dlag = st.selectbox(
+            "Dynamics (sar/sdm)",
+            list(_PANEL_DLAG),
+            format_func=lambda k: _PANEL_DLAG[k],
+            key="sp_dlag",
+        )
+    with c6:
+        vce = st.selectbox(
+            "Standard errors",
+            list(_PANEL_VCE),
+            format_func=lambda k: _PANEL_VCE[k],
+            key="sp_vce",
+        )
+    leeyu = st.checkbox(
+        "Lee-Yu transformation (static models)", value=False, key="sp_leeyu"
+    )
+    if not covariates:
+        st.info("Pick at least one covariate that varies over time.")
+        return
+
+    res = compute(
+        lambda: run_cached(
+            "analyze_spatial_panel_model",
+            active.name,
+            active.w_method,
+            active.w_k,
+            needs=("df", "gdf", "w"),
+            outcome=outcome,
+            covariates=tuple(covariates),
+            model=model,
+            fe_type=fe_type,
+            dlag=int(dlag or 0),
+            vce=vce,
+            leeyu=bool(leeyu),
+            nsim=199,
+        )
+    )
+    if res is None:
+        return
+    show_result(res, show_gt=True)
+    if res.impacts is not None:
+        st.subheader("Direct, indirect and total impacts")
+        st.dataframe(res.impacts, width="stretch", hide_index=True)
+    if res.wald is not None:
+        st.subheader("Does the SDM simplify? (Wald tests)")
+        st.dataframe(res.wald, width="stretch", hide_index=True)
+    if res.fig_map is not None:
+        st.subheader("Estimated unit fixed effects")
+        st.plotly_chart(res.fig_map, width="stretch")
 
 
 def page_by_weights(active: Active) -> None:

@@ -294,6 +294,37 @@ np.testing.assert_allclose(estimated, truth, atol=0.35)
 assert abs(result.rho - rho) < 0.15""",
             "Set gamma to zero. Why can indirect impacts still be nonzero when rho is positive?",
         ),
+        "analyze_spatial_panel_model": Check(
+            "Simulate a two-way fixed-effects SDM panel with unit and period effects that also move x. Lee-Yu estimates should recover the planted parameters and the total impact (beta + theta) / (1 - rho) within sampling error.",
+            SPATIAL
+            + """
+periods = 12
+rho, beta, theta = 0.4, 1.0, 0.5
+mu = rng.normal(size=len(units))          # unit effects
+gamma = rng.normal(size=periods)          # common period shocks
+A = np.linalg.inv(np.eye(len(units)) - rho * W)
+rows = []
+for t in range(periods):
+    xt = rng.normal(size=len(units)) + 0.5 * (mu + gamma[t])
+    eps = rng.normal(scale=0.5, size=len(units))
+    yt = A @ (beta * xt + theta * (W @ xt) + mu + gamma[t] + eps)
+    rows.append(pd.DataFrame({"unit": units, "year": 2000 + t, "x": xt, "y": yt}))
+df = gm.set_panel(pd.concat(rows, ignore_index=True), entity="unit", time="year")
+""",
+            """result = gm.analyze_spatial_panel_model(
+    df, "y", ["x"], gdf=gdf, w=w, fe_type="both", leeyu=True, vceeffects="dm",
+)
+est = result.df.set_index(["equation", "term"])
+truth = {("Main", "x"): beta, ("Wx", "x"): theta, ("Spatial", "rho"): rho}
+z = {k: (est.loc[k, "estimate"] - v) / est.loc[k, "se"] for k, v in truth.items()}
+display(pd.DataFrame({"truth": truth, "estimate": est.loc[list(truth), "estimate"], "z": z}))
+assert all(abs(value) < 3.5 for value in z.values())
+total = result.impacts.iloc[0]
+true_total = (beta + theta) / (1 - rho)
+assert abs(total["total"] - true_total) < 3.5 * total["se_total"]
+assert np.corrcoef(result.fixed_effects["alpha"], mu)[0, 1] > 0.9""",
+            "Refit with fe_type='ind'. The period shocks also move x; predict whether rho rises or falls before rerunning.",
+        ),
         "analyze_spatial_diagnostics": Check(
             "A strong outcome lag is planted on a known graph. Test whether the diagnostic flags an omitted spatial lag in the nonspatial baseline.",
             SPATIAL
@@ -475,6 +506,15 @@ assert abs(s["est_indirect"] - (3.0 - s["true_direct"])) < 0.40""",
         """assert abs(s["sar_beta"] - 1) < abs(s["ols_coef"] - 1)
 assert abs(s["sar_rho"] - 0.7) < 0.20""",
         "Change rho and compare the model estimates. This simulation does not prove OLS bias has the same sign in other designs.",
+    ),
+    "learn_spatial_panel_effects": (
+        "Plant rho=0.4 and beta=1 with common period shocks. Under row-standardized weights the true total impact is beta/(1-rho)=1/0.6. Two-way effects should recover it; unit effects alone overstate rho.",
+        "seed=0",
+        """assert abs(s["true_total"] - 1 / 0.6) < 1e-12
+assert s["rho_ind"] > s["rho"] + 0.2
+assert abs(s["rho_both"] - 0.4) < 0.1
+assert abs(s["total_both"] - s["true_total"]) < 0.3""",
+        "Set time_shock_sd to zero and predict whether the unit-effects-only rho is still biased.",
     ),
     "learn_beta_convergence": (
         "The planted growth-on-initial slope is -0.02. Its corresponding constant-adjustment annual speed over five years is -log(1 - 5 * 0.02)/5.",
@@ -728,6 +768,21 @@ display(panel.head())''',
 
 CHECKS.update(
     {
+        "load_cigarettes": Check(
+            "This loader does not estimate an unknown parameter. Check the pinned panel: 46 states over 30 years, a symmetric contiguity graph, and row-standardized weights.",
+            "import numpy as np",
+            """weights, panel, dictionary = gm.data.load_cigarettes()
+dense, _ = weights.full()
+assert weights.n == 46 and len(panel) == 1380
+assert sorted(panel["year"].unique().tolist()) == list(range(1963, 1993))
+assert panel.groupby("state").size().eq(30).all()
+assert ((dense > 0) == (dense > 0).T).all()
+np.testing.assert_allclose(dense.sum(axis=1), 1.0)
+assert set(weights.neighbors["CA"]) == {"AZ", "NV"}  # Oregon is not in the panel
+assert dictionary["var_name"].tolist() == panel.columns.tolist()
+display(panel.head())""",
+            "Find the states with a single neighbor. Which missing states (Colorado, North Carolina, Oregon) explain them?",
+        ),
         "load_india_raw": Check(
             "The pinned raw data retain 520 rows and the wide annual columns. Check that reshaping preserves a specified source value.",
             "import numpy as np",

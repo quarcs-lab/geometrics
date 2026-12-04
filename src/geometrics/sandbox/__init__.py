@@ -3,7 +3,8 @@
 Unlike the ``explore_*`` / ``analyze_*`` functions (which summarize *your* data), the
 ``learn_*`` functions simulate data from a known data-generating process so a learner
 can see a concept in action and turn the knobs: spatial autocorrelation and the choice
-of weights, LISA cluster recovery, spillovers and the omitted-lag bias, β/σ/club
+of weights, LISA cluster recovery, spillovers and the omitted-lag bias, common shocks in spatial
+panels, β/σ/club
 convergence, Markov dynamics (plain and spatial), and the Theil decomposition. Each
 returns a :class:`~geometrics.SandboxResult` whose ``summary`` holds the scalar facts
 the demonstration turns on (planted values, estimates, and their gaps), so they are
@@ -31,6 +32,7 @@ from geometrics.sandbox._models import (
     learn_omitted_spatial_lag,
     learn_spatial_spillovers,
 )
+from geometrics.sandbox._panel import learn_spatial_panel_effects
 
 __all__ = [
     # ESDA
@@ -40,6 +42,7 @@ __all__ = [
     # Spatial models
     "learn_spatial_spillovers",
     "learn_omitted_spatial_lag",
+    "learn_spatial_panel_effects",
     # Convergence
     "learn_beta_convergence",
     "learn_sigma_convergence",

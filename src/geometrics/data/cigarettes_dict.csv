@@ -1,0 +1,11 @@
+var_name,var_def,label,type,role,can_be_na
+state,"Two-letter postal code of the US state (46 units: the 48 contiguous states plus DC, excluding Colorado, North Carolina and Oregon); the row order of the bundled weights follows Baltagi's state codes (column state_code).",State,entity,,False
+state_name,"Full name of the US state (or District of Columbia).",State name,factor,entity_name,False
+state_code,"State code 1-46 of the source file baltagi_cigar.dta (quarcs-lab/data-open); it orders the states alphabetically by name and indexes the rows of the contiguity matrix Wct_bin.dta.",State code,numeric,,False
+year,"Calendar year, 1963-1992 (source column year, coded 0-29, plus 1963).",Year,time,,False
+logc,"Natural log of real cigarette sales in packs per capita (Baltagi's sales); source column logc in baltagi_cigar.dta.",Log cigarette sales per capita,numeric,outcome,False
+logp,"Natural log of the real price of a pack of cigarettes (price deflated by the consumer price index, 1983=100); source column logp.",Log real price,numeric,covariate,False
+logpn,"Natural log of the real minimum price of a pack in the neighboring states (Baltagi's pimin deflated by the consumer price index); source column logpn.",Log real minimum neighbor price,numeric,,False
+logy,"Natural log of real per-capita disposable income (Baltagi's ndi deflated by the consumer price index); source column logy.",Log real income per capita,numeric,covariate,False
+pop,"State population in thousands; source column pop.",Population (thousands),numeric,,False
+pop16,"State population above the age of 16, in thousands; source column pop16.",Population 16+ (thousands),numeric,,False

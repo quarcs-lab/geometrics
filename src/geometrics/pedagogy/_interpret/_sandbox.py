@@ -75,6 +75,19 @@ def _spatial_lag_model(s: dict[str, float]) -> str:
     )
 
 
+def _spatial_panel_effects(s: dict[str, float]) -> str:
+    return (
+        f"With unit effects only, the spatial lag soaks up the common period shocks "
+        f"(SD {fmt_num(s['time_shock_sd'])}): ρ̂ = {fmt_num(s['rho_ind'])} against a "
+        f"planted {fmt_num(s['rho'])}, and the total impact reads "
+        f"{fmt_num(s['total_ind'])} instead of {fmt_num(s['true_total'])}. A shock "
+        "that hits every region at once makes neighbours move together, which looks "
+        "like spillovers. Adding time effects removes that co-movement: "
+        f"ρ̂ = {fmt_num(s['rho_both'])}, β̂ = {fmt_num(s['beta_both'])} (planted "
+        f"{fmt_num(s['beta'])}) and total impact {fmt_num(s['total_both'])}."
+    )
+
+
 def _beta_convergence(s: dict[str, float]) -> str:
     return (
         f"The growth-on-initial regression recovers the planted convergence: "
@@ -161,6 +174,7 @@ _DISPATCH = {
     "local_moran": _local_moran,
     "spatial_impacts": _spatial_impacts,
     "spatial_lag_model": _spatial_lag_model,
+    "spatial_panel_model": _spatial_panel_effects,
     "beta_convergence": _beta_convergence,
     "sigma_convergence": _sigma_convergence,
     "convergence_clubs": _convergence_clubs,

@@ -124,6 +124,7 @@ def test_panel_pages_hide_on_a_single_period():
     assert "map" in urls
     analyze_urls = [s[2] for s in selected_specs(single, "analyze")]
     assert "convergence" not in analyze_urls and "clubs" not in analyze_urls
+    assert "spatial_panel" not in analyze_urls
 
 
 def test_gwr_gate_requires_enough_units():
@@ -188,6 +189,15 @@ def test_page_spatial_model_renders_with_diagnostics():
     assert "Recommendation" in text or "recommendation" in text.lower()
 
 
+def test_page_spatial_panel_renders_impacts_wald_and_map():
+    assert "spatial_panel" in [s[2] for s in selected_specs(_active(), "analyze")]
+    at = _page_app("a.page_spatial_panel").run()
+    assert not at.exception
+    headers = " ".join(h.value for h in at.subheader)
+    assert "impacts" in headers and "Wald" in headers and "fixed effects" in headers
+    assert len(at.get("plotly_chart")) >= 2  # impacts dot-whisker + FE map
+
+
 def test_page_inequality_renders_trend_and_theil():
     at = _page_app("a.page_inequality").run()
     assert not at.exception
@@ -215,7 +225,7 @@ def test_page_sandboxes_lists_and_runs():
     at = _page_app("l.page_sandboxes").run()
     assert not at.exception
     picker = at.selectbox(key="sandbox_choice")
-    assert len(picker.options) in (9, 11)  # 9 without giddy, 11 with
+    assert len(picker.options) in (10, 12)  # 10 without giddy, 12 with
     assert at.get("plotly_chart"), "the default sandbox figure should render"
     assert any("sandbox shows" in m.value for m in at.markdown)
 
