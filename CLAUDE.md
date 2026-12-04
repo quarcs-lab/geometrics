@@ -48,6 +48,19 @@ Users provide:
 - spreg impacts are computed in-package from `betas` + `vm` (term lookup by `name_x`
   labels), never scraped from printed summaries.
 
+## Function documentation and Colab
+
+- Every public function listed in the API reference must have its own runnable
+  Google Colab notebook. Add or update it in the same change as the function docs.
+- Put an **Open in Colab** button at the top of the reference page. Each notebook
+  must install GeoMetrics, load public example data (or generate seeded data for
+  simulations), call the function, and show how to read the output. Functions that
+  need no data should say so and still demonstrate the call.
+- Add or revise examples in `tools/reference_examples.py`. Regenerate and commit
+  `notebooks/reference/` with `uv run python tools/build_reference_colab.py`.
+  Use `make reference` to regenerate the buttons and run
+  `uv run python tools/build_reference_colab.py --check --execute` before publishing.
+
 ## Tests
 
 - `make test` = offline suite (`-m "not network"`). Markers: `network` (real data
