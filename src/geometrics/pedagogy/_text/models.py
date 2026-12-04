@@ -386,10 +386,11 @@ register_topic(
             "A dynamic spatial panel adds the past to the spatial model: "
             "y_t = τy_{t-1} + ψWy_{t-1} + ρWy_t + X_tβ + WX_tθ + μ + γ_t + ε_t. τ "
             "measures persistence over time, ψ diffusion from neighbors' past "
-            "outcomes, and ρ contemporaneous spatial dependence. With fixed effects "
-            "and a finite T, the quasi-maximum-likelihood estimates are biased. Yu, de "
-            "Jong & Lee (2008) derive the bias analytically and subtract it, and Lee "
-            "& Yu (2010b) add a further term when time effects are estimated. Impacts "
+            "outcomes, and ρ contemporaneous spatial dependence. With unit effects and "
+            "a finite T, the quasi-maximum-likelihood estimates are biased (the "
+            "Nickell bias of dynamic panels). Yu, de Jong & Lee (2008) derive that bias "
+            "analytically and subtract it. Estimated time effects add a bias of order "
+            "1/n, which Lee & Yu (2010b) correct. Impacts "
             "then have two horizons. The short run uses (I - ρW)⁻¹, the response "
             "within the period. The long run uses ((1 - τ)I - (ρ + ψ)W)⁻¹, the "
             "cumulative response once the dynamics have settled."
@@ -402,8 +403,8 @@ register_topic(
         ),
         caveats=(
             "Stationarity needs τ + ρ + ψ < 1 (for row-standardized W). Near that "
-            "boundary the long-run multipliers explode, and the unit-root adjustment "
-            "of the bias correction applies.",
+            "boundary the long-run multipliers explode, and (with unit effects) the "
+            "unit-root adjustment of the bias correction applies.",
             "The first period is used only as the initial lag, so N = n(T - 1).",
             "Standard errors are those of the uncorrected QML fit (as in xsmle).",
         ),

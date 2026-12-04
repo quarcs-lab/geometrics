@@ -516,8 +516,8 @@ def analyze_spatial_panel_model(
     dlag
         Dynamic terms (sar/sdm only): 0 (static), 1 (``tau y_{t-1}``), 2
         (``psi W y_{t-1}``) or 3 (both). Estimates are bias-corrected (Yu, de Jong &
-        Lee 2008; Lee & Yu 2010b with time effects) and impacts reported for the short
-        and the long run.
+        Lee 2008 for unit effects; Lee & Yu 2010b for time effects; both for two-way
+        effects) and impacts reported for the short and the long run.
     durbin
         Covariates entering spatially lagged in sdm/sdem. ``None`` lags all of them; a
         name not in ``covariates`` enters only through its spatial lag.
@@ -675,11 +675,15 @@ def analyze_spatial_panel_model(
         warnings.warn(msg, GeometricsWarning, stacklevel=2)
         notes.append(msg)
     if fit.unit_root:
+        adjusted = (
+            "the Yu, de Jong & Lee unit-root adjustment was applied and "
+            if fe_type in ("ind", "both")
+            else ""
+        )
         msg = (
             f"{func}: the dynamic multiplier has {fit.unit_root} eigenvalue(s) at or "
-            "above 1 - 1/n (near-unit-root / spatially cointegrated case); the Yu, de "
-            "Jong & Lee unit-root adjustment was applied and long-run impacts may be "
-            "unreliable"
+            "above 1 - 1/n (near-unit-root / spatially cointegrated case); "
+            f"{adjusted}long-run impacts may be unreliable"
         )
         warnings.warn(msg, GeometricsWarning, stacklevel=2)
         notes.append(msg)

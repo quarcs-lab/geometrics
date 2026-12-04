@@ -115,7 +115,13 @@ def interpret_spatial_panel_model(result: Any, *, lang: str = "en") -> str:
         lines.append(
             "Over time, the model shows "
             + " and ".join(bits)
-            + ". These are bias-corrected estimates (Yu, de Jong & Lee)."
+            + ". These are bias-corrected estimates ("
+            + {
+                "ind": "Yu, de Jong & Lee 2008",
+                "time": "Lee & Yu 2010b",
+                "both": "Yu, de Jong & Lee 2008; Lee & Yu 2010b",
+            }.get(fe_type, "Yu, de Jong & Lee 2008")
+            + ")."
         )
     if math.isfinite(rho):
         lines.append(

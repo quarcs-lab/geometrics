@@ -28,10 +28,10 @@ Conventions (verified against xsmle 1.4.5):
 * ``sigma2_e`` is a model parameter with its own standard error; the variance is the
   inverse observed information (OIM), the entity-clustered sandwich, or Driscoll-Kraay.
 * Dynamic models drop the first period, estimate by QML treating ``y_{t-1}`` and
-  ``W y_{t-1}`` as regressors, then apply the Yu, de Jong & Lee (2008) bias correction
-  ``theta - n H^-1 a`` with ``H`` the observed Hessian (as xsmle does). With time or two-way
-  effects the Lee & Yu (2010b) term ``- T H^-1 b`` for the estimated time effects is added
-  (Elhorst's direct approach; xsmle 1.4.5 omits it). The variance and log-likelihood are
+  ``W y_{t-1}`` as regressors, then bias-correct with ``H`` the observed Hessian (as xsmle
+  does). Unit effects bring the Yu, de Jong & Lee (2008) term ``- n H^-1 a``; time effects
+  bring the Lee & Yu (2010b) term ``- T H^-1 b`` (Elhorst's direct approach; xsmle 1.4.5
+  omits it); two-way effects take both. The variance and log-likelihood are
   those of the uncorrected QML fit; fitted values, R-squared and fixed effects use the
   corrected coefficients (all as in xsmle).
 * Fixed effects are the means of ``y - rho W y - Z beta`` (``Z`` holding lags, ``X`` and
@@ -118,7 +118,8 @@ class PanelFit:
     ``vcov`` follow that order. ``n_obs`` is the likelihood's sample size: ``n * T`` over
     the periods used (dynamic models drop the first period), smaller under the Lee-Yu
     transformation. ``unit_root`` counts eigenvalues of the dynamic multiplier at or above
-    ``1 - 1/n`` (Yu, de Jong & Lee's unit-root adjustment was applied when positive).
+    ``1 - 1/n`` (with unit effects, Yu, de Jong & Lee's unit-root adjustment was applied
+    when positive).
     """
 
     names: tuple[tuple[str, str], ...]
