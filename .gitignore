@@ -27,3 +27,6 @@ docs/reference/
 
 # OS
 .DS_Store
+
+# Local, uncommitted reference material (papers, replication kits)
+/other/

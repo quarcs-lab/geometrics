@@ -17,7 +17,9 @@ from shapely.geometry import Point, Polygon, box
 
 from geometrics._geo import (
     _align_cross_section,
+    _align_panel_long,
     _align_panel_wide,
+    _restrict_weights,
     ensure_metric_crs,
     read_gdf,
     resolve_gdf_entity,
@@ -431,3 +433,112 @@ def test_align_panel_wide_duplicates_keep_first(convergence_panel, grid_gdf, gri
     )
     assert values.shape == (64, 6)
     assert any("duplicate" in note for note in info["notes"])
+
+
+# --- _restrict_weights / _align_panel_long ------------------------------------------
+
+
+def test_restrict_weights_is_a_no_op_for_the_same_order():
+    w = _queen_w(_clean_lattice(4))
+    out, note = _restrict_weights(w, list(w.id_order))
+    assert out is w
+    assert note is None
+
+
+def test_restrict_weights_keeps_edge_values_and_restandardizes():
+    from libpysal.weights import W
+
+    neighbors = {"a": ["b", "c"], "b": ["a", "c"], "c": ["a", "b"]}
+    values = {"a": [1.0, 3.0], "b": [1.0, 2.0], "c": [3.0, 2.0]}
+    w = W(neighbors, values, id_order=["a", "b", "c"])
+    w.transform = "r"
+    out, note = _restrict_weights(w, ["c", "b"])
+    assert note is not None
+    assert list(out.id_order) == ["c", "b"]
+    assert out.transform.lower() == "r"
+    assert dict(
+        zip(out.neighbors["b"], out.transformations["O"]["b"], strict=True)
+    ) == {"c": 2.0}
+    full, _ = out.full()
+    np.testing.assert_allclose(full.sum(axis=1), 1.0)
+
+
+def _long_panel(ids: list[str], periods=(2001, 2002, 2003)) -> pd.DataFrame:
+    rng = np.random.default_rng(0)
+    rows = [
+        {"unit": u, "year": t, "y": rng.normal(), "x": rng.normal()}
+        for t in periods
+        for u in ids
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_align_panel_long_orders_by_time_then_weights():
+    gdf = _clean_lattice(4)
+    w = _queen_w(gdf)
+    df = _long_panel(list(gdf["unit"])).sample(frac=1.0, random_state=1)
+    panel, w_out, info = _align_panel_long(
+        df, ["y", "x"], w=w, gdf=gdf, entity="unit", time="year"
+    )
+    assert w_out is w
+    assert info["n"] == 16 and info["n_periods"] == 3
+    assert info["dropped"] == [] and info["islands"] == []
+    assert list(panel.columns) == ["unit", "year", "y", "x"]
+    assert panel["year"].tolist() == [2001] * 16 + [2002] * 16 + [2003] * 16
+    assert panel["unit"].tolist()[:16] == list(w.id_order)
+    assert panel["unit"].tolist()[16:32] == list(w.id_order)
+
+
+def test_align_panel_long_balances_by_dropping_gapped_units():
+    gdf = _clean_lattice(4)
+    w = _queen_w(gdf)
+    df = _long_panel(list(gdf["unit"]))
+    df = df.drop(index=df.index[(df["unit"] == "u05") & (df["year"] == 2002)])
+    df.loc[(df["unit"] == "u09") & (df["year"] == 2003), "x"] = np.nan
+    with pytest.warns(GeometricsWarning, match="balanced the panel by dropping 2"):
+        panel, w_out, info = _align_panel_long(
+            df, ["y", "x"], w=w, entity="unit", time="year"
+        )
+    assert info["dropped"] == ["u05", "u09"]
+    assert w_out.n == 14 == info["n"]
+    assert "u05" not in w_out.id_order
+    full, _ = w_out.full()
+    np.testing.assert_allclose(full.sum(axis=1), 1.0)
+    assert len(panel) == 14 * 3
+    assert any("balanced" in n for n in info["notes"])
+
+
+def test_align_panel_long_duplicates_outsiders_and_key_normalization():
+    gdf = _clean_lattice(3)
+    w = _queen_w(gdf)
+    df = _long_panel(list(gdf["unit"]))
+    dup = df.iloc[[0]].assign(y=999.0)
+    outsider = df.iloc[[0]].assign(unit="zz")
+    df = pd.concat([df, dup, outsider], ignore_index=True)
+    with pytest.warns(GeometricsWarning, match="ignored 1"):
+        panel, _, info = _align_panel_long(df, ["y"], w=w, entity="unit", time="year")
+    assert any("duplicate" in n for n in info["notes"])
+    first = panel[(panel["unit"] == df.loc[0, "unit"]) & (panel["year"] == 2001)]
+    assert float(first["y"].iloc[0]) == pytest.approx(float(df.loc[0, "y"]))
+    padded = _long_panel(list(gdf["unit"])).assign(unit=lambda d: " " + d["unit"] + " ")
+    with pytest.warns(GeometricsWarning, match="string normalization"):
+        panel, _, _ = _align_panel_long(padded, ["y"], w=w, entity="unit", time="year")
+    assert set(panel["unit"]) == set(w.id_order)
+
+
+def test_align_panel_long_errors():
+    gdf = _clean_lattice(3)
+    w = _queen_w(gdf)
+    df = _long_panel(list(gdf["unit"]))
+    with pytest.raises(KeyError):
+        _align_panel_long(df, ["nope"], w=w, entity="unit", time="year")
+    with pytest.raises(ValueError, match="at least 4 periods"):
+        _align_panel_long(df, ["y"], w=w, entity="unit", time="year", min_periods=4)
+    with pytest.raises(ValueError, match="need at least 20"):
+        _align_panel_long(df, ["y"], w=w, entity="unit", time="year", min_units=20)
+    with pytest.raises(ValueError, match="share no ids"):
+        _align_panel_long(
+            df.assign(unit="q" + df["unit"]), ["y"], w=w, entity="unit", time="year"
+        )
+    with pytest.raises(ValueError, match="not all in the gdf"):
+        _align_panel_long(df, ["y"], w=w, gdf=gdf.iloc[:5], entity="unit", time="year")

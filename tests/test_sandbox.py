@@ -20,7 +20,7 @@ import pytest
 import geometrics as gm
 from geometrics.pedagogy._interpret._shared import _ASSOC_NOTE
 
-# The nine sandboxes that run without the dynamics extra, with fast small-knob calls
+# The ten sandboxes that run without the dynamics extra, with fast small-knob calls
 # for the parametrized surface tests (module-scoped cache below).
 _FAST_CALLS = {
     "learn_spatial_autocorrelation": {"side": 6, "n_sims": 3, "permutations": 49},
@@ -28,6 +28,7 @@ _FAST_CALLS = {
     "learn_lisa_clusters": {"side": 8, "block": 2, "permutations": 99},
     "learn_spatial_spillovers": {"side": 7, "n_draws": 200},
     "learn_omitted_spatial_lag": {"side": 7},
+    "learn_spatial_panel_effects": {"side": 6, "n_periods": 6},
     "learn_beta_convergence": {"n_units": 30, "n_periods": 4},
     "learn_sigma_convergence": {"n_units": 20, "n_periods": 6},
     "learn_convergence_clubs": {"n_per_club": 8, "n_periods": 20},
@@ -115,6 +116,17 @@ def test_omitted_lag_ols_is_more_biased_than_sar():
     assert abs(s["ols_coef"] - s["true_beta"]) > abs(s["sar_beta"] - s["true_beta"])
     assert s["ols_bias"] > 0.1  # the multiplier inflates OLS upward here
     assert abs(s["sar_rho"] - s["rho"]) < 0.2
+
+
+def test_panel_effects_common_shocks_inflate_rho_without_time_effects():
+    res = gm.learn_spatial_panel_effects()
+    s = res.summary
+    assert s["rho_ind"] > s["rho"] + 0.2  # common shocks read as spillovers
+    assert abs(s["rho_both"] - s["rho"]) < 0.1
+    assert abs(s["total_both"] - s["true_total"]) < 0.3
+    assert abs(s["total_ind"] - s["true_total"]) > 1.0
+    no_shock = gm.learn_spatial_panel_effects(time_shock_sd=0.0).summary
+    assert abs(no_shock["rho_ind"] - no_shock["rho"]) < 0.1
 
 
 def test_beta_convergence_recovers_planted_rate():
@@ -295,6 +307,6 @@ def test_llms_groups_include_learn():
         groups = dict(_api_groups())
     finally:
         sys.path.pop(0)
-    assert len(groups["learn_*"]) == 11
+    assert len(groups["learn_*"]) == 12
     assert all(n.startswith("learn_") for n in groups["learn_*"])
     assert not any(n.startswith("learn_") for n in groups["utilities"])
