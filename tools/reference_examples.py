@@ -385,7 +385,7 @@ display(raw.head())""",
             import sys
             from tempfile import TemporaryDirectory
 
-            check = """\
+            check = """
             from pathlib import Path
             import os
             from geometrics.data import clear_cache, load_india_states
