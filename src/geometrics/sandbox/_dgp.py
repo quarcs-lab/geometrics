@@ -229,8 +229,9 @@ def spatial_panel(
     theta_arr = np.zeros(k) if theta is None else np.asarray(theta, dtype=float)
     dynamic = tau != 0.0 or psi != 0.0
     t_all = n_periods + (burn if dynamic else 0)
-    mu = rng.normal(scale=unit_sd, size=n)
-    gamma_all = rng.normal(scale=time_sd, size=t_all)
+    # Tuple sizes keep numpy's stubs on the array overload (``shape[0]`` is ``Any`` there).
+    mu: np.ndarray = rng.normal(scale=unit_sd, size=(n,))
+    gamma_all: np.ndarray = rng.normal(scale=time_sd, size=(t_all,))
     x = rng.normal(size=(t_all, n, k)) + x_effect_corr * (
         mu[None, :, None] + gamma_all[:, None, None]
     )
