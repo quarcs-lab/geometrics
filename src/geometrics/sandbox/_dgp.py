@@ -14,6 +14,8 @@ processes used both by the sandboxes and by the test suite's known-answer fixtur
   (``log y_it = log y_i0 + t (a - b log y_i0) + noise``).
 - :func:`simulate_markov_states` / :func:`ergodic_distribution` — draws from a planted
   transition matrix and its stationary distribution.
+- :func:`spatial_panel` — a planted fixed-effects spatial panel (SAR/SDM/SEM/SDEM/SAC,
+  optionally dynamic) with unit and time effects correlated with the regressors.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ __all__ = [
     "convergence_panel",
     "simulate_markov_states",
     "ergodic_distribution",
+    "spatial_panel",
 ]
 
 
@@ -184,3 +187,63 @@ def ergodic_distribution(p: np.ndarray) -> np.ndarray:
     pi = np.real(eigenvectors[:, idx])
     pi = np.abs(pi)
     return pi / pi.sum()
+
+
+def spatial_panel(
+    w_dense: np.ndarray,
+    *,
+    n_periods: int,
+    beta: Sequence[float] = (1.0,),
+    theta: Sequence[float] | None = None,
+    rho: float = 0.0,
+    lam: float = 0.0,
+    tau: float = 0.0,
+    psi: float = 0.0,
+    sigma: float = 1.0,
+    unit_sd: float = 1.0,
+    time_sd: float = 1.0,
+    x_effect_corr: float = 0.5,
+    burn: int = 50,
+    seed: int = 0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Simulate a planted fixed-effects spatial panel.
+
+    ``y_t = tau y_{t-1} + psi W y_{t-1} + rho W y_t + X_t beta + W X_t theta + mu + gamma_t
+    + u_t`` with ``u_t = lam W u_t + eps_t`` and ``eps ~ N(0, sigma^2)``. The unit
+    effects ``mu`` and time effects ``gamma`` are normal; each regressor loads on them
+    with weight ``x_effect_corr``, so ignoring the effects biases pooled estimates.
+    Dynamic panels (``tau``/``psi`` non-zero) start from zero and discard ``burn``
+    periods.
+
+    Returns
+    -------
+    tuple
+        ``(y, x, mu, gamma)``: ``y`` is ``(T, n)``, ``x`` is ``(T, n, k)``, ``mu`` the
+        ``n`` unit effects and ``gamma`` the ``T`` time effects (time-major, units in
+        ``w_dense`` row order).
+    """
+    rng = np.random.default_rng(seed)
+    n = w_dense.shape[0]
+    beta_arr = np.asarray(beta, dtype=float)
+    k = beta_arr.size
+    theta_arr = np.zeros(k) if theta is None else np.asarray(theta, dtype=float)
+    dynamic = tau != 0.0 or psi != 0.0
+    t_all = n_periods + (burn if dynamic else 0)
+    mu = rng.normal(scale=unit_sd, size=n)
+    gamma_all = rng.normal(scale=time_sd, size=t_all)
+    x = rng.normal(size=(t_all, n, k)) + x_effect_corr * (
+        mu[None, :, None] + gamma_all[:, None, None]
+    )
+    eye = np.eye(n)
+    a_inv = np.linalg.inv(eye - rho * w_dense)
+    b_inv = np.linalg.inv(eye - lam * w_dense)
+    y = np.zeros((t_all, n))
+    prev = np.zeros(n)
+    for t in range(t_all):
+        xb = x[t] @ beta_arr + (w_dense @ x[t]) @ theta_arr
+        u = b_inv @ rng.normal(scale=sigma, size=n)
+        rhs = tau * prev + psi * (w_dense @ prev) + xb + mu + gamma_all[t] + u
+        y[t] = a_inv @ rhs
+        prev = y[t]
+    start = t_all - n_periods
+    return y[start:], x[start:], mu, gamma_all[start:]

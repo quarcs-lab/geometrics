@@ -347,6 +347,49 @@ def _first_ids(values: Any, k: int = 5) -> list[str]:
     return seen[:k]
 
 
+def _restrict_weights(
+    w: Any, kept: list[Any], *, func: str = ""
+) -> tuple[Any, str | None]:
+    """Restrict/reorder ``w`` to the ``kept`` ids, keeping edge values and the transform.
+
+    Returns ``(w, note)``; ``w`` is returned unchanged (and ``note`` is ``None``) when
+    its ``id_order`` already equals ``kept``. ``libpysal.weights.util.w_subset`` would
+    binarize a weighted graph, so the induced subgraph is rebuilt from the original
+    (``"O"``) edge values and the transform re-applied (re-standardizing rows).
+    """
+    if list(w.id_order) == list(kept):
+        return w, None
+    from libpysal.weights import W
+
+    w_ids = set(w.id_order)
+    not_in_w = [i for i in kept if i not in w_ids]
+    if not_in_w:
+        raise ValueError(
+            f"{func}: w does not cover all aligned units (e.g. "
+            f"{_first_ids(not_in_w)}) — build w from the same gdf"
+        )
+    transform = w.transform
+    kept_set = set(kept)
+    neighbors: dict[Any, list[Any]] = {i: [] for i in kept}
+    weights: dict[Any, list[float]] = {i: [] for i in kept}
+    for i in kept:
+        for j, value in zip(w.neighbors[i], w.transformations["O"][i], strict=True):
+            if j in kept_set:
+                neighbors[i].append(j)
+                weights[i].append(value)
+    w_out = W(neighbors, weights, id_order=list(kept), silence_warnings=True)
+    w_out.transform = transform
+    meta = dict(getattr(w, "geometrics_meta", {}) or {})
+    if meta:
+        meta["n"] = w_out.n
+        w_out.geometrics_meta = meta
+    note = (
+        f"{func}: restricted the spatial weights to the {len(kept)} aligned "
+        f"unit(s) and re-applied transform {transform!r}"
+    )
+    return w_out, note
+
+
 def _align_cross_section(
     df: pd.DataFrame,
     gdf: gpd.GeoDataFrame,
@@ -507,39 +550,9 @@ def _align_cross_section(
     # Restrict the weights to the kept rows and re-apply their transform.
     w_out = w
     if w is not None:
-        from libpysal.weights import W
-
-        kept = list(complete[gdf_entity])
-        if list(w.id_order) != kept:
-            not_in_w = [i for i in kept if i not in set(w.id_order)]
-            if not_in_w:
-                raise ValueError(
-                    f"{func}: w does not cover all aligned units (e.g. "
-                    f"{_first_ids(not_in_w)}) — build w from the same gdf"
-                )
-            transform = w.transform
-            # libpysal.w_subset constructs a binary graph, even if W was weighted.
-            # Preserve and then retransform original edge values on the induced graph.
-            kept_set = set(kept)
-            neighbors: dict[Any, list[Any]] = {i: [] for i in kept}
-            weights: dict[Any, list[float]] = {i: [] for i in kept}
-            for i in kept:
-                for j, value in zip(
-                    w.neighbors[i], w.transformations["O"][i], strict=True
-                ):
-                    if j in kept_set:
-                        neighbors[i].append(j)
-                        weights[i].append(value)
-            w_out = W(neighbors, weights, id_order=kept, silence_warnings=True)
-            w_out.transform = transform
-            meta = dict(getattr(w, "geometrics_meta", {}) or {})
-            if meta:
-                meta["n"] = w_out.n
-                w_out.geometrics_meta = meta
-            notes.append(
-                f"{func}: restricted the spatial weights to the {len(kept)} aligned "
-                f"unit(s) and re-applied transform {transform!r}"
-            )
+        w_out, w_note = _restrict_weights(w, list(complete[gdf_entity]), func=func)
+        if w_note:
+            notes.append(w_note)
         assert w_out.n == len(complete)  # the alignment contract
 
     info = {
@@ -651,3 +664,146 @@ def _align_panel_wide(
         "n_periods": len(periods),
     }
     return values, ids, periods, info
+
+
+def _align_panel_long(
+    df: pd.DataFrame,
+    cols: list[str],
+    *,
+    w: Any,
+    gdf: gpd.GeoDataFrame | None = None,
+    entity: str,
+    time: str,
+    min_units: int = 3,
+    min_periods: int = 2,
+    func: str = "",
+) -> tuple[pd.DataFrame, Any, dict]:
+    """Align a long panel to the weights as a balanced, time-major frame.
+
+    The alignment path for the spatial panel estimator. Units follow ``w.id_order``
+    (``gdf`` is optional; when given, its entity ids must cover the weights). In order:
+    drop duplicate ``(entity, time)`` rows (first kept, noted), harmonize the keys
+    (exact first, then a string-normalized retry on zero overlap), ignore df entities
+    outside ``w`` (warned), reindex to the full unit-by-period grid, and drop every unit
+    with a missing period or a missing value in ``cols`` (auto-balancing, warned). When
+    units drop, ``w`` is restricted to the kept units and its transform re-applied.
+
+    Returns
+    -------
+    tuple
+        ``(panel, w, info)``: ``panel`` has columns ``[entity, time, *cols]`` sorted by
+        period then ``w`` order; ``w`` the (possibly restricted) weights with
+        ``w.n == n``; ``info`` a dict with keys ``notes`` (tuple), ``ids``, ``periods``,
+        ``n``, ``n_periods``, ``dropped`` (list of dropped unit ids) and ``islands``.
+    """
+    df = ensure_dataframe(df)
+    cols = list(dict.fromkeys(cols))
+    missing = [c for c in [entity, time, *cols] if c not in df.columns]
+    if missing:
+        raise KeyError(f"{func}: column(s) not found in df: {missing}")
+    notes: list[str] = []
+    w_ids = list(w.id_order)
+
+    if gdf is not None:
+        gdf = ensure_geodataframe(gdf, func=func)
+        gdf_ids = set(gdf[resolve_gdf_entity(gdf)])
+        outside = [i for i in w_ids if i not in gdf_ids]
+        if outside:
+            raise ValueError(
+                f"{func}: w ids are not all in the gdf (e.g. {_first_ids(outside)}) "
+                "— build w from the same gdf (e.g. make_weights(gdf))"
+            )
+
+    sub = df[[entity, time, *cols]]
+    dup = sub.duplicated(subset=[entity, time])
+    if bool(dup.any()):
+        sub = sub.drop_duplicates(subset=[entity, time], keep="first")
+        notes.append(
+            f"{func}: kept the first of {int(dup.sum())} duplicate "
+            f"({entity!r}, {time!r}) row(s)"
+        )
+
+    keys = sub[entity]
+    if not set(keys.dropna()) & set(w_ids):
+        lookup = {str(i).strip(): i for i in w_ids}
+        mapped = keys.astype(str).str.strip().map(lookup)
+        if mapped.notna().any():
+            keys = mapped
+            msg = (
+                f"{func}: no exact overlap between df.{entity} and the weights ids — "
+                "matched after string normalization (str.strip on both sides)"
+            )
+            warnings.warn(msg, GeometricsWarning, stacklevel=3)
+            notes.append(msg)
+        else:
+            raise ValueError(
+                f"{func}: df.{entity} and the weights share no ids — sample df ids: "
+                f"{_first_ids(sub[entity].dropna())}; sample w ids: {_first_ids(w_ids)}"
+            )
+    sub = sub.assign(**{entity: keys.to_numpy()})
+
+    extra = set(sub[entity].dropna()) - set(w_ids)
+    if extra:
+        msg = (
+            f"{func}: ignored {len(extra)} df entit(ies) that are not in the weights "
+            f"(e.g. {_first_ids(sorted(extra, key=str))})"
+        )
+        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        notes.append(msg)
+        sub = sub.loc[~sub[entity].isin(extra)]
+
+    periods = sorted(pd.unique(sub[time].dropna()).tolist())
+    if len(periods) < min_periods:
+        raise ValueError(
+            f"{func}: needs at least {min_periods} periods in {time!r}, found "
+            f"{len(periods)}"
+        )
+    grid = pd.MultiIndex.from_product([w_ids, periods], names=[entity, time])
+    full = sub.dropna(subset=[time]).set_index([entity, time]).reindex(grid)
+    bad = full[cols].isna().any(axis=1).groupby(level=0, sort=False).any()
+    dropped = [i for i in w_ids if bool(bad.loc[i])]
+    kept = [i for i in w_ids if not bool(bad.loc[i])]
+    if dropped:
+        msg = (
+            f"{func}: balanced the panel by dropping {len(dropped)} of {len(w_ids)} "
+            f"unit(s) with a missing period or value in {cols} (e.g. "
+            f"{_first_ids(dropped)})"
+        )
+        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        notes.append(msg)
+    if len(kept) < min_units:
+        raise ValueError(
+            f"{func}: only {len(kept)} unit(s) with complete data over {len(periods)} "
+            f"period(s); need at least {min_units}"
+        )
+
+    w_out, w_note = _restrict_weights(w, kept, func=func)
+    if w_note:
+        notes.append(w_note)
+    islands = [i for i in kept if not w_out.neighbors[i]]
+    if islands:
+        msg = (
+            f"{func}: {len(islands)} unit(s) have no neighbors in the weights (e.g. "
+            f"{_first_ids(islands)}) — their spatial lags are zero"
+        )
+        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        notes.append(msg)
+
+    panel = full.loc[kept].reset_index()
+    order = {u: k for k, u in enumerate(kept)}
+    panel["_gm_pos"] = panel[entity].map(order)
+    panel = panel.sort_values([time, "_gm_pos"], kind="mergesort").drop(
+        columns="_gm_pos"
+    )
+    panel = panel.reset_index(drop=True)
+    assert w_out.n == len(kept)  # the alignment contract
+    info = {
+        "notes": tuple(notes),
+        "ids": kept,
+        "periods": periods,
+        "n": len(kept),
+        "n_periods": len(periods),
+        "dropped": dropped,
+        "islands": islands,
+    }
+    return panel, w_out, info

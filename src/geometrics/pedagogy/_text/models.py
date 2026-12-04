@@ -324,3 +324,98 @@ register_topic(
     ),
     aliases=("multiscale_gwr",),
 )
+
+register_topic(
+    Explainer(
+        topic="spatial_panel_model",
+        title="Fixed-effects spatial panel models (xsmle)",
+        what=(
+            "A spatial panel model follows the same units over several periods and "
+            "adds spatial dependence to a fixed-effects regression: "
+            "y_t = ρWy_t + X_tβ + WX_tθ + μ + γ_t + u_t, with u_t = λWu_t + ε_t in the "
+            "error models. Unit effects μ absorb everything constant within a unit "
+            "(geography, institutions); time effects γ_t absorb shocks common to all "
+            "units in a period (business cycles, national policy). The family covers "
+            "SAR (ρ), SDM (ρ and θ), SEM (λ), SDEM (λ and θ) and SAC (ρ and λ). The "
+            "effects are concentrated out of the likelihood, and the spatial "
+            "parameters are estimated by maximum likelihood (Belotti, Hughes & Piano "
+            "Mortari 2017, Stata's xsmle). As in a cross-section, models with ρ are "
+            "read through the direct/indirect/total impacts, not the raw "
+            "coefficients."
+        ),
+        when_to_use=(
+            "Whenever a balanced panel of areal units is available. Panels separate "
+            "persistent unit heterogeneity from spatial spillovers far better than a "
+            "single cross-section. Two-way effects are the usual default: leaving "
+            "common shocks in the error makes neighbors co-move and inflates ρ. Use "
+            "the Lee-Yu transformation when T is small, since the direct approach "
+            "then underestimates σ² (and, with time effects, the spatial parameters)."
+        ),
+        caveats=(
+            "Covariates that never change within a unit are absorbed by the unit "
+            "effects and cannot be estimated.",
+            "Impacts are computed at the estimates; their standard errors come from "
+            "the delta method or simulation.",
+            "Wald tests of θ = 0 and θ + ρβ = 0 say whether the SDM simplifies to SAR "
+            "or SEM; they do not establish a causal channel.",
+            "Clustered and Driscoll-Kraay standard errors relax the i.i.d. errors "
+            "assumed by the likelihood.",
+        ),
+        see_also=(
+            "dynamic_spatial_panel",
+            "spatial_durbin_model",
+            "spatial_impacts",
+            "spatial_error_model",
+        ),
+        references=(
+            "Belotti, Hughes & Piano Mortari (2017), 'Spatial panel-data models using "
+            "Stata', Stata Journal 17(1)",
+            "Lee & Yu (2010), 'Estimation of spatial autoregressive panel data models "
+            "with fixed effects', Journal of Econometrics 154",
+            "Elhorst (2014), Spatial Econometrics: From Cross-Sectional Data to Panels",
+        ),
+    ),
+    aliases=("xsmle", "spatial_panel", "lee_yu", "spatial_panel_fe"),
+)
+
+register_topic(
+    Explainer(
+        topic="dynamic_spatial_panel",
+        title="Dynamic spatial panel models",
+        what=(
+            "A dynamic spatial panel adds the past to the spatial model: "
+            "y_t = τy_{t-1} + ψWy_{t-1} + ρWy_t + X_tβ + WX_tθ + μ + γ_t + ε_t. τ "
+            "measures persistence over time, ψ diffusion from neighbors' past "
+            "outcomes, and ρ contemporaneous spatial dependence. With fixed effects "
+            "and a finite T, the quasi-maximum-likelihood estimates are biased. Yu, de "
+            "Jong & Lee (2008) derive the bias analytically and subtract it, and Lee "
+            "& Yu (2010b) add a further term when time effects are estimated. Impacts "
+            "then have two horizons. The short run uses (I - ρW)⁻¹, the response "
+            "within the period. The long run uses ((1 - τ)I - (ρ + ψ)W)⁻¹, the "
+            "cumulative response once the dynamics have settled."
+        ),
+        when_to_use=(
+            "When outcomes are persistent (income, consumption, prices) and the "
+            "question is how spillovers build up over time. Compare short- and "
+            "long-run impacts: a long-run total far above the short-run one signals "
+            "strong persistence (τ close to 1)."
+        ),
+        caveats=(
+            "Stationarity needs τ + ρ + ψ < 1 (for row-standardized W). Near that "
+            "boundary the long-run multipliers explode, and the unit-root adjustment "
+            "of the bias correction applies.",
+            "The first period is used only as the initial lag, so N = n(T - 1).",
+            "Standard errors are those of the uncorrected QML fit (as in xsmle).",
+        ),
+        see_also=("spatial_panel_model", "spatial_impacts"),
+        references=(
+            "Yu, de Jong & Lee (2008), 'Quasi-maximum likelihood estimators for "
+            "spatial dynamic panel data with fixed effects', Journal of Econometrics "
+            "146",
+            "Lee & Yu (2010b), 'A spatial dynamic panel data model with both time and "
+            "individual fixed effects', Econometric Theory 26",
+            "Belotti, Hughes & Piano Mortari (2017), Stata Journal 17(1)",
+        ),
+    ),
+    aliases=("dynamic_spatial_panel_model", "spatial_dynamic_panel"),
+)

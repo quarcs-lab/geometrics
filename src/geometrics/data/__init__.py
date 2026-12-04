@@ -39,6 +39,9 @@ load_bolivia_grid
     1603 0.25-degree grid cells, same panel.
 load_bolivia_raw
     The untouched files of any Bolivia level (including ADM0).
+load_cigarettes
+    Baltagi's US cigarette demand panel (46 states, 1963--1992) with its
+    state contiguity weights (the xsmle spatial panel tutorial data).
 clear_cache
     Remove the local download cache.
 """
@@ -48,7 +51,7 @@ from __future__ import annotations
 import shutil
 from importlib import resources
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import geopandas as gpd
 import numpy as np
@@ -56,6 +59,9 @@ import pandas as pd
 
 from geometrics.data import _registry
 from geometrics.data._registry import GeometricsDataError
+
+if TYPE_CHECKING:
+    from libpysal.weights import W
 
 __all__ = [
     "load_india",
@@ -67,6 +73,7 @@ __all__ = [
     "load_bolivia_departments",
     "load_bolivia_grid",
     "load_bolivia_raw",
+    "load_cigarettes",
     "clear_cache",
     "GeometricsDataError",
 ]
@@ -725,6 +732,167 @@ for _fn in (load_bolivia, load_bolivia_departments, load_bolivia_grid):
     # block carries its own indentation, so the indent is consumed with it.
     _fn.__doc__ = (_fn.__doc__ or "").replace("    {citation}", _BOL_CITATION)
 del _fn
+
+
+# ---------------------------------------------------------------------------
+# Baltagi's cigarette demand panel (spatial panel case study)
+# ---------------------------------------------------------------------------
+
+#: State codes 1-46 of baltagi_cigar.dta in order: the 48 contiguous states plus DC,
+#: alphabetical by name, without Colorado, North Carolina and Oregon. The order is
+#: pinned by the contiguity of Wct_bin.dta (tests/test_data_cigarettes.py).
+_CIG_STATES = (
+    ("AL", "Alabama"),
+    ("AZ", "Arizona"),
+    ("AR", "Arkansas"),
+    ("CA", "California"),
+    ("CT", "Connecticut"),
+    ("DE", "Delaware"),
+    ("DC", "District of Columbia"),
+    ("FL", "Florida"),
+    ("GA", "Georgia"),
+    ("ID", "Idaho"),
+    ("IL", "Illinois"),
+    ("IN", "Indiana"),
+    ("IA", "Iowa"),
+    ("KS", "Kansas"),
+    ("KY", "Kentucky"),
+    ("LA", "Louisiana"),
+    ("ME", "Maine"),
+    ("MD", "Maryland"),
+    ("MA", "Massachusetts"),
+    ("MI", "Michigan"),
+    ("MN", "Minnesota"),
+    ("MS", "Mississippi"),
+    ("MO", "Missouri"),
+    ("MT", "Montana"),
+    ("NE", "Nebraska"),
+    ("NV", "Nevada"),
+    ("NH", "New Hampshire"),
+    ("NJ", "New Jersey"),
+    ("NM", "New Mexico"),
+    ("NY", "New York"),
+    ("ND", "North Dakota"),
+    ("OH", "Ohio"),
+    ("OK", "Oklahoma"),
+    ("PA", "Pennsylvania"),
+    ("RI", "Rhode Island"),
+    ("SC", "South Carolina"),
+    ("SD", "South Dakota"),
+    ("TN", "Tennessee"),
+    ("TX", "Texas"),
+    ("UT", "Utah"),
+    ("VT", "Vermont"),
+    ("VA", "Virginia"),
+    ("WA", "Washington"),
+    ("WV", "West Virginia"),
+    ("WI", "Wisconsin"),
+    ("WY", "Wyoming"),
+)
+
+#: Column order of the panel returned by :func:`load_cigarettes`.
+_CIG_COLUMNS = [
+    "state",
+    "state_name",
+    "state_code",
+    "year",
+    "logc",
+    "logp",
+    "logpn",
+    "logy",
+    "pop",
+    "pop16",
+]
+
+
+def load_cigarettes() -> tuple[W, pd.DataFrame, pd.DataFrame]:
+    """Load Baltagi's US cigarette demand panel with its contiguity weights.
+
+    The panel of Baltagi & Levin (1992) used in Stata's ``xsmle`` spatial panel
+    tutorials: real per-capita cigarette sales, prices and income for 46 US
+    states over 1963-1992 (1,380 state-years, balanced). The files come from
+    ``quarcs-lab/data-open`` (``cigar/baltagi_cigar.dta`` and the binary
+    first-order contiguity matrix ``cigar/Wct_bin.dta``) pinned to a commit and
+    verified against SHA-256 hashes.
+
+    There is no geometry: the spatial structure ships as the weights object, so
+    pass ``w=`` (and no ``gdf``) to :func:`geometrics.analyze_spatial_panel_model`.
+
+    Returns
+    -------
+    w : libpysal.weights.W
+        Row-standardized state contiguity weights (46 units, ids = ``state``
+        postal codes in Baltagi's state-code order), with ``geometrics_meta``.
+    df : pandas.DataFrame
+        1,380 rows with columns ``["state", "state_name", "state_code", "year",
+        "logc", "logp", "logpn", "logy", "pop", "pop16"]``, sorted by state and
+        year. Declare labels, roles and panel ids with
+        ``set_labels(df, df_dict, set_panel=True)`` (outcome ``logc``;
+        covariates ``logp`` and ``logy``).
+    df_dict : pandas.DataFrame
+        Data dictionary with one row per ``df`` column, in ``df`` column order,
+        with columns ``var_name, var_def, label, type, role, can_be_na``.
+
+    Raises
+    ------
+    GeometricsDataError
+        If a source file cannot be downloaded or fails hash verification.
+
+    Notes
+    -----
+    Cite Baltagi, B. H., & Levin, D. (1992). Cigarette taxation: raising
+    revenues and reducing consumption. *Structural Change and Economic
+    Dynamics*, 3(2), 321-335; and Baltagi, B. H. (2021). *Econometric Analysis
+    of Panel Data* (6th ed.), Springer, which distributes the data.
+
+    Examples
+    --------
+    ```python
+    from geometrics.data import load_cigarettes
+
+    w, df, df_dict = load_cigarettes()
+    print(w.n, df.shape, df["year"].min(), df["year"].max())
+    ```
+    """
+    from libpysal.weights import full2W
+
+    raw = pd.read_stata(_registry._fetch_cigarettes("baltagi_cigar.dta"))
+    wmat = pd.read_stata(_registry._fetch_cigarettes("Wct_bin.dta")).to_numpy(
+        dtype=float
+    )
+    codes = {i + 1: abbr for i, (abbr, _) in enumerate(_CIG_STATES)}
+    names = dict(_CIG_STATES)
+
+    df = pd.DataFrame(
+        {
+            "state": raw["state"].astype(int).map(codes),
+            "state_code": raw["state"].astype(int),
+            "year": raw["year"].astype(int) + 1963,
+            **{
+                c: raw[c].astype(float)
+                for c in ["logc", "logp", "logpn", "logy", "pop", "pop16"]
+            },
+        }
+    )
+    df["state_name"] = df["state"].map(names)
+    df = df[_CIG_COLUMNS].sort_values(["state_code", "year"]).reset_index(drop=True)
+
+    ids = [abbr for abbr, _ in _CIG_STATES]
+    w = full2W(wmat, ids=ids)
+    w.transform = "r"
+    w.geometrics_meta = {
+        "method": "contiguity (Wct_bin)",
+        "k": None,
+        "threshold": None,
+        "power": None,
+        "crs": None,
+        "islands_attached": False,
+        "row_standardized": True,
+        "n": w.n,
+        "spec": "state contiguity (Wct_bin, row-standardized), n=46",
+    }
+    df_dict = _read_bundled_dict("cigarettes_dict.csv")
+    return w, df, df_dict
 
 
 def clear_cache() -> None:

@@ -210,3 +210,50 @@ def _fetch_bolivia343_units() -> Path:
             "Check your internet connection and retry; if the cache is corrupted, "
             "call geometrics.data.clear_cache() and retry."
         ) from exc
+
+
+#: Commit of quarcs-lab/data-open holding Baltagi's cigarette panel and its W.
+CIG_COMMIT = "4636fe2be9a9048c8ffcf306562baf29692f2e31"
+
+#: Base URL of the ``cigar/`` directory at :data:`CIG_COMMIT`.
+CIG_BASE_URL = (
+    f"https://raw.githubusercontent.com/quarcs-lab/data-open/{CIG_COMMIT}/cigar/"
+)
+
+#: File names (relative to :data:`CIG_BASE_URL`) mapped to their SHA-256 hashes.
+CIG_REGISTRY = {
+    "baltagi_cigar.dta": "sha256:90bd8631dd4cfcde4984d3be6df0472f79ee4892ebff78f6a1945f1b1b6ea496",
+    "Wct_bin.dta": "sha256:eef1f0cc548d77a1195ae51b80d58a853bbef68477d047f5e2b4c0a6ac265714",
+}
+
+_POOCH_CIG = pooch.create(
+    path=pooch.os_cache("geometrics"),
+    base_url=CIG_BASE_URL,
+    registry=CIG_REGISTRY,
+    env="GEOMETRICS_DATA_DIR",
+)
+
+
+def _fetch_cigarettes(name: str) -> Path:
+    """Return the local path of a cigarette-panel file, downloading it if needed.
+
+    The single choke point for :func:`geometrics.data.load_cigarettes`; tests
+    monkeypatch it to serve local fixture files.
+
+    Raises
+    ------
+    GeometricsDataError
+        If the download or hash verification fails.
+    """
+    try:
+        return Path(_POOCH_CIG.fetch(name))
+    except Exception as exc:
+        raise GeometricsDataError(
+            f"Could not retrieve the geometrics case-study file {name!r} "
+            f"from {CIG_BASE_URL + name}. "
+            f"(local cache: {_POOCH_CIG.abspath}). "
+            "Check your internet connection and retry; if the file exists but "
+            "is corrupted, delete it (or call geometrics.data.clear_cache()) "
+            "and retry. To use a custom download location, set the "
+            "GEOMETRICS_DATA_DIR environment variable."
+        ) from exc

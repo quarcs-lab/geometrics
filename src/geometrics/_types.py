@@ -51,6 +51,7 @@ __all__ = [
     "SpatialModelResult",
     "SpatialDiagnosticsResult",
     "WeightsRobustnessResult",
+    "SpatialPanelModelResult",
     "MarkovTransitionsResult",
     "SpatialMarkovResult",
     "InequalityOverTimeResult",
@@ -662,6 +663,114 @@ class WeightsRobustnessResult(Interpretable):
     def tidy(self) -> pd.DataFrame:
         """Return the per-weights impact frame."""
         return self.df
+
+
+@dataclass(frozen=True)
+class SpatialPanelModelResult(Interpretable):
+    """Result of :func:`geometrics.analyze_spatial_panel_model`.
+
+    ``df`` is the tidy coefficient frame (``equation``, ``term``, ``estimate``, ``se``,
+    ``z``, ``p``) in xsmle's layout: ``Main`` (dynamic lags ``tau``/``psi``, then the
+    covariates), ``Wx`` (spatially lagged covariates), ``Spatial`` (``rho``/``lambda``)
+    and ``Variance`` (``sigma2_e``). Dynamic models report the bias-corrected estimates
+    (``uncorrected`` holds the QML ones) with the QML standard errors.
+
+    ``impacts`` has one row per horizon (``"static"``, or ``"short_run"``/``"long_run"``
+    for dynamic models) and covariate, with direct/indirect/total impacts and their
+    standard errors (``None`` for ``sem``/``ols``). ``wald`` holds the SDM restriction
+    tests (``None`` for other models). ``fixed_effects`` (``entity``, ``alpha``) and
+    ``time_effects`` (``time``, ``gamma``) are the recovered effects; with two-way
+    effects ``alpha`` carries the level and ``gamma`` the deviations from it.
+    ``intercept`` is the mean fixed effect. ``fig`` is the impacts dot-whisker (``None``
+    without impacts) and ``fig_map`` maps ``alpha`` when a ``gdf`` was given.
+    """
+
+    df: pd.DataFrame
+    gt: GT
+    fig: go.Figure | None
+    fig_map: go.Figure | None
+    model: str
+    fe_type: str
+    leeyu: bool
+    dlag: int
+    vce: str
+    rho: float
+    lam: float
+    tau: float
+    psi: float
+    sigma2_e: float
+    log_likelihood: float
+    n_params: int
+    aic: float
+    bic: float
+    aicc: float
+    r2_within: float
+    r2_between: float
+    r2_overall: float
+    intercept: float
+    n_obs: int
+    n_units: int
+    n_periods: int
+    outcome: str
+    covariates: tuple[str, ...]
+    durbin: tuple[str, ...]
+    vcov: pd.DataFrame
+    w_spec: str
+    impacts: pd.DataFrame | None = None
+    wald: pd.DataFrame | None = None
+    fixed_effects: pd.DataFrame | None = None
+    time_effects: pd.DataFrame | None = None
+    uncorrected: pd.DataFrame | None = None
+    converged: bool = True
+    options: dict[str, Any] | None = None
+    notes: tuple[str, ...] = ()
+
+    def interpret(self, *, lang: str = "en") -> str:
+        """Plain-language reading of the spatial parameters and impacts."""
+        from geometrics.pedagogy._interpret import interpret_spatial_panel_model
+
+        return interpret_spatial_panel_model(self, lang=lang)
+
+    def explain(self, *, lang: str = "en") -> Explainer:
+        """Concept explainer for (dynamic) spatial panel models."""
+        topic = "dynamic_spatial_panel" if self.dlag else "spatial_panel_model"
+        return _explain(topic, lang=lang)
+
+    def tidy(self) -> pd.DataFrame:
+        """Return the tidy coefficient frame."""
+        return self.df
+
+    def glance(self) -> pd.DataFrame:
+        """One-row model-level summary."""
+        import pandas as pd
+
+        return pd.DataFrame(
+            [
+                {
+                    "model": self.model,
+                    "fe_type": self.fe_type,
+                    "leeyu": self.leeyu,
+                    "dlag": self.dlag,
+                    "vce": self.vce,
+                    "rho": self.rho,
+                    "lam": self.lam,
+                    "tau": self.tau,
+                    "psi": self.psi,
+                    "sigma2_e": self.sigma2_e,
+                    "log_likelihood": self.log_likelihood,
+                    "n_params": self.n_params,
+                    "aic": self.aic,
+                    "bic": self.bic,
+                    "aicc": self.aicc,
+                    "r2_within": self.r2_within,
+                    "r2_between": self.r2_between,
+                    "r2_overall": self.r2_overall,
+                    "n_obs": self.n_obs,
+                    "n_units": self.n_units,
+                    "n_periods": self.n_periods,
+                }
+            ]
+        )
 
 
 # ---------------------------------------------------------------------------

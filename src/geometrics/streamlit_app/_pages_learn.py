@@ -53,6 +53,14 @@ def _sliders_omitted_lag() -> None:
     show_sandbox(gm.learn_omitted_spatial_lag(rho=rho))
 
 
+def _sliders_panel_effects() -> None:
+    import geometrics as gm
+
+    shock = st.slider("Common-shock SD (0 = none)", 0.0, 2.0, 1.0, 0.25, key="pe_shock")
+    rho = st.slider("Planted ρ", 0.0, 0.8, 0.4, 0.1, key="pe_rho")
+    show_sandbox(gm.learn_spatial_panel_effects(time_shock_sd=shock, rho=rho))
+
+
 def _sliders_beta() -> None:
     import geometrics as gm
 
@@ -131,6 +139,11 @@ _SANDBOXES: dict[str, tuple[str, Callable[[], None], bool]] = {
     "Omitted spatial lag — why SAR exists": (
         "OLS absorbs the multiplier; SAR recovers β and ρ.",
         _sliders_omitted_lag,
+        False,
+    ),
+    "Panel effects — common shocks vs spillovers": (
+        "Unit-only effects mistake common shocks for ρ; two-way effects fix it.",
+        _sliders_panel_effects,
         False,
     ),
     "β-convergence at a planted rate": (
