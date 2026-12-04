@@ -8,9 +8,9 @@ correctly specified; the Lee-Yu transformation then makes every parameter, ``sig
 included, consistent. A 20-seed probe put the largest |z| over all parameters of any
 model x effects cell at about 3, so 3.5 standard errors is the per-parameter bound.
 
-The weights are queen contiguity with the lattice's corner island attached to its
-nearest neighbour (``make_weights``), so every row sums to one. Several identities below
-(``total = (beta + theta)/(1 - rho)``, Lee-Yu with time effects) need that.
+The weights are row-standardized queen contiguity (``make_weights``), so every row
+sums to one. Several identities below (``total = (beta + theta)/(1 - rho)``, Lee-Yu
+with time effects) need that.
 """
 
 from __future__ import annotations
@@ -95,7 +95,7 @@ def _fit(frame, w, *, covs=("x1", "x2"), **kw):
 
 @pytest.fixture(scope="module")
 def panel_w(grid_gdf):
-    """Row-standardized queen weights with the lattice's corner island attached."""
+    """Row-standardized queen weights on the lattice (no islands)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", GeometricsWarning)
         w = make_weights(grid_gdf, method="queen")
