@@ -50,15 +50,22 @@ Users provide:
 
 ## Function documentation and Colab
 
-- Every public function listed in the API reference must have its own runnable
-  Google Colab notebook. Add or update it in the same change as the function docs.
-- Put an **Open in Colab** button at the top of the reference page. Each notebook
-  must install GeoMetrics, load public example data (or generate seeded data for
-  simulations), call the function, and show how to read the output. Functions that
-  need no data should say so and still demonstrate the call.
-- Add or revise examples in `tools/reference_examples.py`. Regenerate and commit
-  `notebooks/reference/` with `uv run python tools/build_reference_colab.py`.
-  Use `make reference` to regenerate the buttons and run
+- Every public function in the API reference must have **two runnable Google Colab
+  notebooks**. Update both in the same change as the API or its documentation.
+- Put the **Open in Colab** and **Verify in Colab** buttons at the top of each
+  reference page. The usage notebook loads example data, calls the function,
+  and explains its outputs. It may generate seeded data for a simulation or
+  explain why the function needs no data.
+- The verification notebook states a known answer, constructs repeatable data,
+  runs the public function, and asserts the result. Derive estimator targets
+  from planted parameters or an independent calculation; use stated tolerances
+  for noisy estimates. For loaders, plots, and helpers, check a concrete
+  invariant or expected behavior instead of inventing a parameter. Include a
+  short exercise learners can try by changing one assumption.
+- Maintain the recipes in `tools/reference_examples.py` and
+  `tools/reference_checks.py`. Regenerate and commit `notebooks/reference/`
+  with `uv run python tools/build_reference_colab.py`. Use `make reference` to
+  regenerate both buttons and run
   `uv run python tools/build_reference_colab.py --check --execute` before publishing.
 
 ## Tests
