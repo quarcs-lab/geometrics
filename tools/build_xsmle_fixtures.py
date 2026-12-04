@@ -40,6 +40,8 @@ VCOV_RUNS = (
     "cig_sdm_both_leeyu",
     "cig_sar_ind_dlag2",
     "cig_sdm_ind_dlag3",
+    "sim2_dsdm_dlag3_dm",
+    "sim2_dsar_dlag3_dm",
 )
 
 #: Data and weights files copied verbatim (absent files are skipped).
