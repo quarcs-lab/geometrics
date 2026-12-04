@@ -3,6 +3,16 @@ name: Docs
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'notebooks/**'
+      - 'tools/**'
+      - 'src/**'
+      - 'Makefile'
+      - 'uv.lock'
+      - 'pyproject.toml'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
 
 concurrency:
@@ -29,14 +39,24 @@ jobs:
       - name: Sync environment
         run: uv sync --locked --all-extras --group dev --group docs
       - name: Build API reference
-        run: uv run --no-sync quartodoc build --config docs/_quarto.yml
+        run: make reference UV_RUN="uv run --no-sync"
+      - name: Run reference notebook examples
+        timeout-minutes: 12
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+          NUMBA_NUM_THREADS: "1"
+        run: uv run --no-sync python tools/build_reference_colab.py --check --execute
       - name: Register the docs kernel
         run: uv run --no-sync python -m ipykernel install --user --name geometrics
       - name: Render site
         run: uv run --no-sync quarto render docs
       - name: Build llms.txt
         run: uv run --no-sync python tools/build_llms_txt.py
+      - name: Check rendered Colab buttons
+        run: uv run --no-sync python tools/build_reference_colab.py --check --check-rendered
       - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main'
         with:
           path: docs/_site
 

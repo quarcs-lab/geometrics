@@ -128,6 +128,12 @@ uv sync --locked --all-extras --group dev --group docs
 make test && make lint && make typecheck
 ```
 
+Each [API reference page](https://quarcs-lab.github.io/geometrics/reference/)
+links to a standalone Colab example. To add or revise one, edit
+`tools/reference_examples.py`, regenerate with
+`uv run python tools/build_reference_colab.py`, and commit the updated notebooks.
+Use `make reference` to rebuild the API pages and their buttons.
+
 ## Citation
 
 If you use geometrics in your research, please cite the repository (see

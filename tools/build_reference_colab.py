@@ -1,0 +1,245 @@
+#!/usr/bin/env python
+"""Build standalone reference notebooks, add Quarto links, and check coverage.
+
+Run after `quartodoc build` with --add-links to decorate generated pages.
+Run with --execute in an environment with the project and all extras installed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import quote
+
+import nbformat
+import yaml
+from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
+from reference_examples import APPS, EXAMPLES
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / "docs"
+NOTEBOOKS = ROOT / "notebooks" / "reference"
+REPO = "quarcs-lab/geometrics"
+SITE = "https://quarcs-lab.github.io/geometrics"
+# Tested package revision (including the municipal loaders shortly after v0.2.0).
+# Update the pin and execute the reference notebooks when their examples change API.
+PACKAGE_REF = "3c60d8c5542a5d436abf93db38c62bef2f48b2c1"
+OPENING = "<!-- geometrics-reference-colab -->"
+CLOSING = "<!-- /geometrics-reference-colab -->"
+SETUP = """\
+import geometrics as gm
+from IPython.display import display
+
+try:
+    import google.colab  # Only present in Colab.
+except ImportError:
+    pass
+else:
+    import plotly.io as pio
+
+    pio.renderers.default = "colab"
+"""
+
+
+def reference_names() -> list[str]:
+    """Use the same inventory as the website rather than a second page list."""
+    config = yaml.safe_load((DOCS / "_quarto.yml").read_text(encoding="utf-8"))
+    names = [
+        name
+        for section in config["quartodoc"]["sections"]
+        for name in section["contents"]
+    ]
+    if len(names) != len(set(names)):
+        raise SystemExit("Duplicate API reference names")
+    missing, extra = set(names) - EXAMPLES.keys(), EXAMPLES.keys() - set(names)
+    if missing or extra:
+        raise SystemExit(
+            f"Notebook coverage mismatch: missing={sorted(missing)}, "
+            f"extra={sorted(extra)}"
+        )
+    return names
+
+
+def make_notebook(name: str) -> str:
+    example = EXAMPLES[name]
+    suffix = f"[{example.extra}]" if example.extra else ""
+    install = (
+        "import subprocess\nimport sys\n\n"
+        "subprocess.check_call([\n"
+        '    sys.executable, "-m", "pip", "install", "--quiet",\n'
+        f'    "geometrics{suffix} @ git+https://github.com/{REPO}.git@{PACKAGE_REF}",\n'
+        "])"
+    )
+    cells = [
+        new_markdown_cell(
+            f"# `{name}()`\n\n{example.note}\n\n"
+            f"[GeoMetrics API reference]({SITE}/reference/{name}.html)\n\n"
+            "Use **Runtime → Run all** in a fresh Colab session. The first cell "
+            "installs a pinned GeoMetrics revision. Case-study loaders download "
+            "and cache public data when first needed."
+        ),
+        new_code_cell(install, metadata={"tags": ["reference-install"]}),
+        new_code_cell(SETUP.rstrip()),
+    ]
+    if example.setup:
+        cells += [
+            new_markdown_cell("## Prepare the example data"),
+            new_code_cell(example.setup.strip()),
+        ]
+    cells += [
+        new_markdown_cell(f"## Use `{name}()`"),
+        new_code_cell(example.run.strip()),
+    ]
+    if name in APPS:
+        cells.append(
+            new_markdown_cell(
+                "## Open the full app locally\n\n"
+                "Run the following in a local Python session with the "
+                "`geometrics[streamlit]` extra installed, then open the URL "
+                "printed by Streamlit. The app has its own bundled dataset chooser.\n\n"
+                f"```python\nfrom geometrics.streamlit_app import {name}\n\n"
+                f"app = {name}(port=8501)\n```\n\n"
+                "Use `app.terminate()` when finished."
+            )
+        )
+    for i, cell in enumerate(cells, 1):
+        cell["id"] = f"reference-{i:02d}"
+    notebook = new_notebook(
+        cells=cells,
+        metadata={
+            "kernelspec": {
+                "display_name": "Python 3",
+                "language": "python",
+                "name": "python3",
+            },
+            "language_info": {"name": "python"},
+        },
+    )
+    nbformat.validate(notebook)
+    return nbformat.writes(notebook) + "\n"
+
+
+def colab_url(name: str, ref: str) -> str:
+    return f"https://colab.research.google.com/github/{REPO}/blob/{quote(ref, safe='/')}/notebooks/reference/{name}.ipynb"
+
+
+def add_links(names: list[str], ref: str) -> None:
+    """Insert one top-of-page link without hand-editing generated files."""
+    for name in names:
+        page = DOCS / "reference" / f"{name}.qmd"
+        content = page.read_text(encoding="utf-8")
+        if OPENING in content:
+            before, rest = content.split(OPENING, 1)
+            _, after = rest.split(CLOSING, 1)
+            content = before.rstrip("\n") + "\n\n" + after.lstrip("\n")
+        heading, separator, body = content.partition("\n")
+        if not separator or not heading.startswith(f"# {name} "):
+            raise SystemExit(f"Unexpected Quartodoc page title in {page}")
+        link = f"[Open in Colab]({colab_url(name, ref)}){{.btn .btn-outline-primary .btn-sm}}"
+        page.write_text(
+            f"{heading}\n\n{OPENING}\n{link}\n{CLOSING}\n\n{body.lstrip()}",
+            encoding="utf-8",
+        )
+
+
+def check_rendered(names: list[str], ref: str) -> None:
+    """Verify each rendered page's button points at the matching notebook."""
+
+    class Links(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.colab: list[tuple[str, set[str]]] = []
+
+        def handle_starttag(
+            self, tag: str, attrs: list[tuple[str, str | None]]
+        ) -> None:
+            attrs_by_name = dict(attrs)
+            href = attrs_by_name.get("href") or ""
+            if tag == "a" and href.startswith(
+                f"https://colab.research.google.com/github/{REPO}/"
+            ):
+                classes = set((attrs_by_name.get("class") or "").split())
+                self.colab.append((href, classes))
+
+    for name in names:
+        page = DOCS / "_site" / "reference" / f"{name}.html"
+        links = Links()
+        links.feed(page.read_text(encoding="utf-8"))
+        expected = colab_url(name, ref)
+        matches = [classes for href, classes in links.colab if href == expected]
+        if len(matches) != 1 or not {"btn", "btn-outline-primary"} <= matches[0]:
+            raise SystemExit(f"Missing or duplicate Colab button in {page}")
+
+
+def execute(names: list[str]) -> None:
+    """Run every example cell without reinstalling dependencies in the test process."""
+    from unittest.mock import patch
+
+    for name in names:
+        notebook = nbformat.read(NOTEBOOKS / f"{name}.ipynb", as_version=4)
+        namespace: dict = {}
+        # Plotly figures and tables are built normally; only frontend display is muted.
+        with (
+            patch("IPython.display.display"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            for cell in notebook.cells:
+                if (
+                    cell.cell_type == "code"
+                    and "reference-install" not in cell.metadata.get("tags", [])
+                ):
+                    exec(compile(cell.source, f"{name}:{cell.id}", "exec"), namespace)
+        print(f"PASS {name}", flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check", action="store_true", help="Fail instead of rewriting notebooks"
+    )
+    parser.add_argument(
+        "--add-links", action="store_true", help="Decorate generated Quarto pages"
+    )
+    parser.add_argument(
+        "--colab-ref", default="main", help="Notebook git ref in button links"
+    )
+    parser.add_argument(
+        "--execute", action="store_true", help="Smoke-test example cells"
+    )
+    parser.add_argument(
+        "--check-rendered", action="store_true", help="Check rendered buttons"
+    )
+    args = parser.parse_args()
+    names = reference_names()
+    NOTEBOOKS.mkdir(parents=True, exist_ok=True)
+    expected_paths = {
+        NOTEBOOKS / f"{name}.ipynb": make_notebook(name) for name in names
+    }
+    if args.check:
+        stale = [
+            p.name
+            for p, expected in expected_paths.items()
+            if not p.exists() or p.read_text(encoding="utf-8") != expected
+        ]
+        stale += [p.name for p in NOTEBOOKS.glob("*.ipynb") if p not in expected_paths]
+        if stale:
+            raise SystemExit(
+                f"Missing or stale reference notebooks: {', '.join(sorted(stale))}"
+            )
+    else:
+        for path, content in expected_paths.items():
+            path.write_text(content, encoding="utf-8")
+    if args.add_links:
+        add_links(names, args.colab_ref)
+    if args.check_rendered:
+        check_rendered(names, args.colab_ref)
+    if args.execute:
+        execute(names)
+    print(f"Covered {len(names)} GeoMetrics reference entries")
+
+
+if __name__ == "__main__":
+    main()
