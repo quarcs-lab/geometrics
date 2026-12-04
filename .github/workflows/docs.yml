@@ -40,8 +40,8 @@ jobs:
         run: uv sync --locked --all-extras --group dev --group docs
       - name: Build API reference
         run: make reference UV_RUN="uv run --no-sync"
-      - name: Run reference notebook examples
-        timeout-minutes: 12
+      - name: Run reference examples and known-answer checks
+        timeout-minutes: 18
         env:
           OPENBLAS_NUM_THREADS: "1"
           OMP_NUM_THREADS: "1"

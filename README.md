@@ -129,8 +129,9 @@ make test && make lint && make typecheck
 ```
 
 Each [API reference page](https://quarcs-lab.github.io/geometrics/reference/)
-links to a standalone Colab example. To add or revise one, edit
-`tools/reference_examples.py`, regenerate with
+links to two Colab notebooks: **Open in Colab** for a usage example and
+**Verify in Colab** for a known-answer exercise. Edit the recipes in
+`tools/reference_examples.py` and `tools/reference_checks.py`, regenerate with
 `uv run python tools/build_reference_colab.py`, and commit the updated notebooks.
 Use `make reference` to rebuild the API pages and their buttons.
 
