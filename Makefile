@@ -1,6 +1,8 @@
 # Development tasks for geometrics. Everything runs through uv.
 
-.PHONY: sync test test-network lint format typecheck notebooks llms docs build
+.PHONY: sync test test-network lint format typecheck notebooks reference llms docs build
+
+UV_RUN ?= uv run
 
 sync:
 	uv sync --locked --all-extras --group dev --group docs
@@ -23,13 +25,18 @@ typecheck:
 	uv run mypy src
 
 notebooks:
-	uv run python tools/build_quickstart_notebook.py
+	$(UV_RUN) python tools/build_quickstart_notebook.py
+	$(UV_RUN) python tools/build_reference_colab.py
 
 llms:
 	uv run python tools/build_llms_txt.py
 
+reference:
+	$(UV_RUN) quartodoc build --config docs/_quarto.yml
+	$(UV_RUN) python tools/build_reference_colab.py --check --add-links
+
 docs: notebooks
-	uv run quartodoc build --config docs/_quarto.yml
+	$(MAKE) reference
 	uv run python -m ipykernel install --user --name geometrics
 	uv run quarto render docs
 	uv run python tools/build_llms_txt.py
