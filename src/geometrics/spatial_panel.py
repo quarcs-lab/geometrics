@@ -39,7 +39,13 @@ from geometrics._labels import resolve_label, resolve_labels
 from geometrics._mapping import continuous_map
 from geometrics._panel import resolve_panel
 from geometrics._panel_impacts import panel_impacts
-from geometrics._panel_ml import FE_TYPES, MODELS, _bounds, fit_spatial_panel
+from geometrics._panel_ml import (
+    FE_TYPES,
+    MODELS,
+    _bounds,
+    dkraay_default_lags,
+    fit_spatial_panel,
+)
 from geometrics._theme import apply_default_layout, color_for
 from geometrics._types import SpatialPanelModelResult
 from geometrics._validation import (
@@ -83,6 +89,15 @@ _DLAG_TERMS = {1: ("tau",), 2: ("psi",), 3: ("tau", "psi")}
 # ---------------------------------------------------------------------------
 
 
+def _is_integral(value: object) -> bool:
+    """Whether ``value`` is a finite whole number (``2`` or ``2.0``, not ``True``)."""
+    if isinstance(value, bool) or not isinstance(
+        value, int | float | np.integer | np.floating
+    ):
+        return False
+    return bool(np.isfinite(value)) and float(value).is_integer()
+
+
 def _check_options(
     *,
     model: str,
@@ -116,11 +131,7 @@ def _check_options(
         )
     if vce not in _VCES:
         raise ValueError(f"{func}: unknown vce {vce!r}; choose from {list(_VCES)}")
-    if dkraay_lags is not None and (
-        isinstance(dkraay_lags, bool)
-        or int(dkraay_lags) != dkraay_lags
-        or dkraay_lags < 0
-    ):
+    if dkraay_lags is not None and (not _is_integral(dkraay_lags) or dkraay_lags < 0):
         raise ValueError(
             f"{func}: dkraay_lags must be a non-negative integer, got {dkraay_lags!r}"
         )
@@ -129,8 +140,45 @@ def _check_options(
             f"{func}: unknown vceeffects {vceeffects!r}; choose from "
             f"{list(_VCE_EFFECTS)}"
         )
+    if not _is_integral(nsim):
+        raise ValueError(f"{func}: nsim must be an integer, got {nsim!r}")
     if vceeffects == "sim" and nsim < 2:
         raise ValueError(f"{func}: nsim must be at least 2, got {nsim}")
+
+
+#: Parameter names of the dynamic terms; covariates cannot reuse them.
+_RESERVED = ("tau", "psi")
+
+
+def _check_variable_names(
+    covs: Sequence[str],
+    durbin_vars: Sequence[str],
+    *,
+    outcome: str,
+    entity: str,
+    func: str,
+) -> None:
+    """Raise ``ValueError`` for covariate names the model cannot tell apart."""
+    repeated = sorted({c for c in covs if list(covs).count(c) > 1})
+    if repeated:
+        raise ValueError(f"{func}: covariate(s) listed more than once: {repeated}")
+    names = [*covs, *durbin_vars]
+    if entity in names:
+        raise ValueError(
+            f"{func}: the entity column {entity!r} cannot be a covariate (unit "
+            "fixed effects already absorb anything that is constant within a unit)"
+        )
+    if outcome in durbin_vars:
+        raise ValueError(
+            f"{func}: durbin= cannot include the outcome {outcome!r} — its spatial "
+            "lag is the rho W y term"
+        )
+    reserved = sorted({c for c in names if c in _RESERVED})
+    if reserved:
+        raise ValueError(
+            f"{func}: {reserved} name the dynamic lag parameters; rename the "
+            "column(s) before fitting"
+        )
 
 
 def _resolve_durbin(
@@ -167,28 +215,44 @@ def _resolve_durbin(
     return covs + extra, dvars
 
 
-def _check_panel_variation(
-    y: np.ndarray, x: np.ndarray, names: Sequence[str], *, fe_type: str, func: str
-) -> None:
-    """Raise ``ValueError`` for variables with no variation left after the FE."""
+def _period_span(periods: Sequence[object], k: int = 4) -> str:
+    """Short rendering of a period sequence for messages (first few, then the last)."""
+    shown = [str(p) for p in periods[:k]]
+    if len(periods) > k:
+        shown += ["...", str(periods[-1])]
+    return ", ".join(shown)
+
+
+def _check_outcome_variation(y: np.ndarray, *, fe_type: str, func: str) -> None:
+    """Raise ``ValueError`` when the outcome has no variation left after the FE.
+
+    The regressors are checked by the engine (absorbed or collinear columns, in the
+    estimation sample).
+    """
     from geometrics._panel_ml import demean
 
-    if float(np.std(demean(y, fe_type))) == 0.0:
+    scale = float(np.std(y))
+    if scale == 0.0 or float(np.std(demean(y, fe_type))) <= 1e-10 * scale:
         raise ValueError(
             f"{func}: the outcome has no variation left after removing the "
             f"{_FE_LABELS[fe_type]} fixed effects"
         )
-    for j, name in enumerate(names):
-        if float(np.std(demean(x[:, :, j], fe_type))) == 0.0:
-            raise ValueError(
-                f"{func}: covariate {name!r} has no variation left after removing "
-                f"the {_FE_LABELS[fe_type]} fixed effects (it is absorbed by them)"
-            )
 
 
 # ---------------------------------------------------------------------------
 # post-estimation tables
 # ---------------------------------------------------------------------------
+
+
+_DYNAMIC_LABELS = {("Main", "tau"): "tau (y, t-1)", ("Main", "psi"): "psi (Wy, t-1)"}
+
+
+def _term_label(name: tuple[str, str], labels: dict[str, str]) -> str:
+    """Display label of a parameter: covariate labels apply to Main/Wx rows only."""
+    if name in _DYNAMIC_LABELS:
+        return _DYNAMIC_LABELS[name]
+    eq, term = name
+    return labels.get(term, term) if eq in ("Main", "Wx") else term
 
 
 def _tidy(
@@ -204,7 +268,7 @@ def _tidy(
     return pd.DataFrame(
         {
             "equation": [eq for eq, _ in names],
-            "term": [labels.get(term, term) for _, term in names],
+            "term": [_term_label(nm, labels) for nm in names],
             "estimate": params,
             "se": se,
             "z": z,
@@ -478,8 +542,9 @@ def analyze_spatial_panel_model(
 ) -> SpatialPanelModelResult:
     """Estimate a fixed-effects spatial panel model (Stata ``xsmle`` conventions).
 
-    The long panel is aligned to the weights (balanced automatically), the requested
-    model is estimated by maximum likelihood with the fixed effects concentrated out,
+    The long panel is aligned to the weights (balanced automatically; see Notes), the
+    requested model is estimated by maximum likelihood with the fixed effects
+    concentrated out,
     and the direct/indirect/total impacts of each covariate are computed analytically at
     the estimates, with delta-method or Monte-Carlo standard errors. The specifications,
     estimators and labels follow Belotti, Hughes & Piano Mortari (2017) and Stata's
@@ -526,7 +591,7 @@ def analyze_spatial_panel_model(
         entity) or ``"dkraay"`` (Driscoll-Kraay).
     dkraay_lags
         Bartlett lag truncation for Driscoll-Kraay; ``None`` uses
-        ``floor(4 (T/100)^(2/9))``.
+        ``floor(4 (T/100)^(2/9))``. ``options["dkraay_lags"]`` records the lag used.
     vceeffects
         Impact standard errors: ``"sim"`` (Monte-Carlo, default) or ``"dm"`` (delta
         method). Point impacts are evaluated at the estimates either way (xsmle's
@@ -537,6 +602,9 @@ def analyze_spatial_panel_model(
         Seed for the Monte-Carlo draws (reproducible by default).
     entity, time
         Panel identifiers; default to the ids declared via :func:`geometrics.set_panel`.
+        The time column may also be a covariate (a linear trend), and need not be
+        numeric: labels that all parse as numbers ("1" ... "12") are ordered by value,
+        and datetimes and pandas Periods chronologically.
     title
         Header for the coefficient table (and the impacts figure).
 
@@ -557,8 +625,19 @@ def analyze_spatial_panel_model(
         If the outcome or a covariate is not numeric.
     ValueError
         For unknown options, incompatible combinations (e.g. ``dlag`` with ``sem``),
-        missing weights and geometry, too few units/periods, or a variable without
-        variation after the fixed effects.
+        missing weights and geometry, too few units/periods, infinite values,
+        duplicate ``(entity, time)`` rows that disagree, a dynamic model on unequally
+        spaced periods, covariates named ``tau``/``psi`` or after the entity, the
+        outcome in ``durbin``, or a regressor that is absorbed by the fixed effects or
+        perfectly collinear with the others in the estimation sample.
+
+    Notes
+    -----
+    Data handling. Rows without an entity or period are dropped, and so are exact
+    duplicate ``(entity, time)`` rows and periods with no complete observation, each
+    with a ``GeometricsWarning``. Units with a missing period or value are then dropped
+    to balance the panel, and ``w`` is restricted to the remaining units and
+    re-standardized. Every such step is recorded in ``notes``.
 
     Examples
     --------
@@ -610,7 +689,10 @@ def analyze_spatial_panel_model(
         nsim=nsim,
         func=func,
     )
+    dkraay_lags = None if dkraay_lags is None else int(dkraay_lags)
+    nsim = int(nsim)
     regressors, durbin_vars = _resolve_durbin(durbin, covs, df, model=model, func=func)
+    _check_variable_names(covs, durbin_vars, outcome=outcome, entity=entity, func=func)
 
     notes: list[str] = []
     if w is None:
@@ -636,13 +718,38 @@ def analyze_spatial_panel_model(
     notes.extend(info["notes"])
     ids, periods = info["ids"], info["periods"]
     n_units, n_t = info["n"], info["n_periods"]
+    if dlag and info["spacing"] == "unequal":
+        raise ValueError(
+            f"{func}: dynamic models need equally spaced periods, but {time!r} has "
+            f"gaps ({_period_span(periods)}) — y(t-1) would pair non-adjacent periods"
+        )
+    if (dlag or vce == "dkraay") and info["spacing"] == "unknown":
+        msg = (
+            f"{func}: the periods in {time!r} have no numeric scale; their order "
+            f"({_period_span(periods)}) comes from sorting the labels — check that "
+            "consecutive labels are consecutive periods"
+        )
+        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        notes.append(msg)
+    if vce == "dkraay" and info["spacing"] == "unequal":
+        msg = (
+            f"{func}: the periods in {time!r} are unequally spaced "
+            f"({_period_span(periods)}); Driscoll-Kraay lags count positions, not "
+            "elapsed time"
+        )
+        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        notes.append(msg)
+    if dkraay_lags is not None and vce != "dkraay":
+        msg = f"{func}: dkraay_lags is ignored unless vce='dkraay'"
+        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        notes.append(msg)
 
     y = panel[outcome].to_numpy(dtype=float).reshape(n_t, n_units)
     x = np.stack(
         [panel[c].to_numpy(dtype=float).reshape(n_t, n_units) for c in regressors],
         axis=2,
     )
-    _check_panel_variation(y, x, regressors, fe_type=fe_type, func=func)
+    _check_outcome_variation(y, fe_type=fe_type, func=func)
     w_dense = np.asarray(w_aligned.full()[0], dtype=float)
     if leeyu and fe_type in ("time", "both"):
         rows = w_dense.sum(axis=1)
@@ -667,6 +774,7 @@ def analyze_spatial_panel_model(
         durbin_mask=durbin_mask,
         vce=vce,
         dkraay_lags=dkraay_lags,
+        func=func,
     )
     if not fit.converged:
         msg = (
@@ -704,11 +812,10 @@ def analyze_spatial_panel_model(
             notes.append(msg)
 
     labels = dict(zip(regressors, resolve_labels(df, regressors), strict=True))
-    labels.update({"tau": "tau (y, t-1)", "psi": "psi (Wy, t-1)"})
     y_label = resolve_label(df, outcome)
     se = np.sqrt(np.clip(np.diag(fit.vcov), 0.0, None))
     tidy = _tidy(fit.names, fit.params, se, labels)
-    col_names = [f"{eq}:{labels.get(t, t)}" for eq, t in fit.names]
+    col_names = [f"{nm[0]}:{_term_label(nm, labels)}" for nm in fit.names]
     vcov = pd.DataFrame(fit.vcov, index=col_names, columns=col_names)
     uncorrected = None
     if fit.params_uncorrected is not None:
@@ -834,7 +941,15 @@ def analyze_spatial_panel_model(
             "vceeffects": vceeffects,
             "nsim": nsim if vceeffects == "sim" else 0,
             "seed": seed,
-            "dkraay_lags": dkraay_lags,
+            "dkraay_lags": (
+                (
+                    dkraay_default_lags(fit.n_periods)
+                    if dkraay_lags is None
+                    else dkraay_lags
+                )
+                if vce == "dkraay"
+                else None
+            ),
             "durbin": tuple(durbin_vars),
         },
         notes=tuple(notes),

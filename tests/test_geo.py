@@ -512,18 +512,112 @@ def test_align_panel_long_duplicates_outsiders_and_key_normalization():
     gdf = _clean_lattice(3)
     w = _queen_w(gdf)
     df = _long_panel(list(gdf["unit"]))
-    dup = df.iloc[[0]].assign(y=999.0)
     outsider = df.iloc[[0]].assign(unit="zz")
-    df = pd.concat([df, dup, outsider], ignore_index=True)
-    with pytest.warns(GeometricsWarning, match="ignored 1"):
-        panel, _, info = _align_panel_long(df, ["y"], w=w, entity="unit", time="year")
+    with pytest.warns(GeometricsWarning) as rec:
+        panel, _, info = _align_panel_long(
+            pd.concat([df, df.iloc[[0]], outsider], ignore_index=True),
+            ["y"],
+            w=w,
+            entity="unit",
+            time="year",
+        )
+    messages = [str(r.message) for r in rec]
+    assert any("dropped 1 exact duplicate" in m for m in messages)
+    assert any("ignored 1" in m for m in messages)
     assert any("duplicate" in n for n in info["notes"])
-    first = panel[(panel["unit"] == df.loc[0, "unit"]) & (panel["year"] == 2001)]
-    assert float(first["y"].iloc[0]) == pytest.approx(float(df.loc[0, "y"]))
+    assert len(panel) == len(df)
+    # Duplicates that disagree on a used column are a data error, not a choice.
+    clash = df.iloc[[0]].assign(y=999.0)
+    with pytest.raises(ValueError, match="different values"):
+        _align_panel_long(
+            pd.concat([df, clash], ignore_index=True),
+            ["y"],
+            w=w,
+            entity="unit",
+            time="year",
+        )
+    # A disagreement in a column the model does not use is harmless.
+    other = df.iloc[[0]].assign(x=999.0)
+    with pytest.warns(GeometricsWarning, match="exact duplicate"):
+        _align_panel_long(
+            pd.concat([df, other], ignore_index=True),
+            ["y"],
+            w=w,
+            entity="unit",
+            time="year",
+        )
     padded = _long_panel(list(gdf["unit"])).assign(unit=lambda d: " " + d["unit"] + " ")
     with pytest.warns(GeometricsWarning, match="string normalization"):
         panel, _, _ = _align_panel_long(padded, ["y"], w=w, entity="unit", time="year")
     assert set(panel["unit"]) == set(w.id_order)
+
+
+def test_ordered_periods_sort_by_value_and_report_spacing():
+    from geometrics._geo import _ordered_periods
+
+    labels = [str(t) for t in (10, 2, 1, 12, 11, 3)]
+    periods, spacing = _ordered_periods(labels)
+    assert periods == ["1", "2", "3", "10", "11", "12"] and spacing == "unequal"
+    assert _ordered_periods([2003, 2001, 2002]) == ([2001, 2002, 2003], "equal")
+    assert _ordered_periods([2001, 2002, 2004])[1] == "unequal"
+    assert _ordered_periods([1990.0, 2000.0, 1995.0]) == (
+        [1990.0, 1995.0, 2000.0],
+        "equal",
+    )
+    quarters = [pd.Period("2020Q3"), pd.Period("2020Q1"), pd.Period("2020Q2")]
+    assert _ordered_periods(quarters) == (sorted(quarters), "equal")
+    months = list(pd.date_range("2020-01-01", periods=4, freq="MS"))[::-1]
+    assert _ordered_periods(months) == (sorted(months), "equal")
+    import datetime as dt
+
+    years = [dt.datetime(y, 1, 1) for y in (2022, 2020, 2021)]
+    assert _ordered_periods(years) == (sorted(years), "equal")
+    assert _ordered_periods(["b", "a", "c"]) == (["a", "b", "c"], "unknown")
+
+
+def test_align_panel_long_orders_string_periods_numerically():
+    gdf = _clean_lattice(3)
+    w = _queen_w(gdf)
+    df = _long_panel(list(gdf["unit"]), periods=(1, 2, 10))
+    as_text = df.assign(year=df["year"].astype(str))
+    panel, _, info = _align_panel_long(as_text, ["y"], w=w, entity="unit", time="year")
+    assert info["periods"] == ["1", "2", "10"]
+    assert panel["year"].tolist() == ["1"] * 9 + ["2"] * 9 + ["10"] * 9
+    numeric, _, _ = _align_panel_long(df, ["y"], w=w, entity="unit", time="year")
+    np.testing.assert_array_equal(panel["y"], numeric["y"])
+
+
+def test_align_panel_long_time_as_value_and_bad_inputs():
+    gdf = _clean_lattice(3)
+    w = _queen_w(gdf)
+    df = _long_panel(list(gdf["unit"]))
+    panel, _, _ = _align_panel_long(df, ["y", "year"], w=w, entity="unit", time="year")
+    assert list(panel.columns) == ["unit", "year", "y"]
+    with pytest.raises(ValueError, match="entity column"):
+        _align_panel_long(df, ["y", "unit"], w=w, entity="unit", time="year")
+    with pytest.raises(ValueError, match="infinite"):
+        _align_panel_long(
+            df.assign(y=df["y"].where(df.index != 3, np.inf)),
+            ["y"],
+            w=w,
+            entity="unit",
+            time="year",
+        )
+    no_key = pd.concat([df, df.iloc[[0]].assign(unit=None)], ignore_index=True)
+    with pytest.warns(GeometricsWarning, match="missing 'unit' or 'year'"):
+        panel, _, _ = _align_panel_long(no_key, ["y"], w=w, entity="unit", time="year")
+    assert len(panel) == len(df)
+
+
+def test_align_panel_long_drops_a_period_with_no_data():
+    gdf = _clean_lattice(3)
+    w = _queen_w(gdf)
+    df = _long_panel(list(gdf["unit"]), periods=(2001, 2002, 2003, 2004))
+    df.loc[df["year"] == 2004, "y"] = np.nan  # e.g. a year not yet released
+    with pytest.warns(GeometricsWarning, match="dropped 1 period"):
+        _, _, info = _align_panel_long(df, ["y"], w=w, entity="unit", time="year")
+    assert info["periods"] == [2001, 2002, 2003] and info["n"] == 9
+    assert info["dropped"] == []
 
 
 def test_align_panel_long_errors():
