@@ -131,7 +131,7 @@ beta.df
 
 ## Stage 7 — The full sandbox catalog
 
-Eleven sandboxes cover the package's method families — each links to its reference
+Twelve sandboxes cover the package's method families — each links to its reference
 page with every knob documented:
 
 | Sandbox | The lesson |
@@ -141,6 +141,7 @@ page with every knob documented:
 | [`learn_lisa_clusters`](reference/learn_lisa_clusters.qmd) | Planted hot/cold spots, recovered (and false positives counted) |
 | [`learn_spatial_spillovers`](reference/learn_spatial_spillovers.qmd) | Direct/indirect/total impacts vs a closed-form truth |
 | [`learn_omitted_spatial_lag`](reference/learn_omitted_spatial_lag.qmd) | The bias of ignoring Wy — and how SAR repairs it |
+| [`learn_spatial_panel_effects`](reference/learn_spatial_panel_effects.qmd) | Common shocks look like spillovers until time effects absorb them |
 | [`learn_beta_convergence`](reference/learn_beta_convergence.qmd) | A planted convergence rate, recovered |
 | [`learn_sigma_convergence`](reference/learn_sigma_convergence.qmd) | A planted dispersion path; trend = ln ρ exactly |
 | [`learn_convergence_clubs`](reference/learn_convergence_clubs.qmd) | Two planted clubs; Phillips-Sul finds them |

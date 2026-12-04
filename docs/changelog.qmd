@@ -2,6 +2,29 @@
 title: "Changelog"
 ---
 
+## 0.2.1
+
+- Add `analyze_spatial_panel_model()`, fixed-effects spatial panel models in the
+  conventions of Stata's `xsmle` (Belotti, Hughes and Piano Mortari 2017):
+  - models: SAR, SDM, SEM, SDEM, SAC and a non-spatial within baseline;
+  - effects: unit, time or two-way, with the Lee-Yu transformation;
+  - dynamic lags `tau y(t-1)` and `psi W y(t-1)` with bias-corrected QML and
+    short-run and long-run impacts;
+  - variances: OIM, clustered and Driscoll-Kraay;
+  - impacts with delta-method or Monte-Carlo standard errors, plus SDM Wald tests;
+  - recovered fixed effects, with a map when geometry is given.
+
+  Unbalanced panels are balanced with a warning, and `w=` alone is enough (no
+  geometry needed). Estimates reproduce `xsmle` 1.4.5 with unit effects. The
+  remaining differences, all deliberate and documented, concern the
+  time-effects likelihood and the dynamic bias correction. See the
+  [spatial panel article](articles/spatial-panel.qmd).
+- Add `load_cigarettes()`: Baltagi's US cigarette demand panel (46 states,
+  1963-1992) with its state contiguity weights, pinned and hash-verified.
+- Add the `learn_spatial_panel_effects` sandbox (common shocks masquerading as
+  spillovers), a spatial panel page in the Analyze app, and a panel effects
+  sandbox in the Learn app.
+
 ## 0.2.0
 
 - β-convergence accepts `spatial=True` for the Spatial Durbin model and

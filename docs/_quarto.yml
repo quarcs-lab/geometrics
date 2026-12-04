@@ -35,6 +35,8 @@ website:
             file: articles/spatial-dependence.qmd
           - text: "Spatial spillovers (SDM)"
             file: articles/spillovers.qmd
+          - text: "Spatial panel models (xsmle)"
+            file: articles/spatial-panel.qmd
           - text: "Regional inequality"
             file: articles/inequality.qmd
           - text: "Distribution dynamics"
@@ -116,12 +118,15 @@ quartodoc:
       desc: >-
         The spreg suite — OLS / spatial lag / spatial error / SLX / spatial Durbin
         estimation with direct, indirect and total impacts; Lagrange-multiplier
-        specification diagnostics with a model recommendation; and robustness of the
-        impacts to the choice of spatial weights.
+        specification diagnostics with a model recommendation; robustness of the
+        impacts to the choice of spatial weights; and fixed-effects spatial panel
+        models (SAR / SDM / SEM / SDEM / SAC, static or dynamic) following Stata's
+        xsmle.
       contents:
         - analyze_spatial_model
         - analyze_spatial_diagnostics
         - analyze_spatial_model_by_weights
+        - analyze_spatial_panel_model
     - title: Distribution dynamics
       desc: >-
         Markov transition analysis of the regional distribution and Rey's spatially
@@ -156,6 +161,7 @@ quartodoc:
         - learn_lisa_clusters
         - learn_spatial_spillovers
         - learn_omitted_spatial_lag
+        - learn_spatial_panel_effects
         - learn_beta_convergence
         - learn_sigma_convergence
         - learn_convergence_clubs
@@ -194,8 +200,9 @@ quartodoc:
         The bundled case studies — 520 Indian districts observed by satellite
         nighttime lights (1996-2010) with a 32-state demo, and the Bolivia
         PWT-anchored local GDP collection (departments, provinces, municipalities, and
-        0.25-degree grid cells, 2012-2022). Files are fetched from pinned GitHub raw URLs,
-        hash-verified, and cached locally.
+        0.25-degree grid cells, 2012-2022), plus Baltagi's US cigarette demand panel
+        (46 states, 1963-1992) with its contiguity weights. Files are fetched from
+        pinned GitHub raw URLs, hash-verified, and cached locally.
       package: geometrics.data
       contents:
         - load_india
@@ -207,4 +214,5 @@ quartodoc:
         - load_bolivia_departments
         - load_bolivia_grid
         - load_bolivia_raw
+        - load_cigarettes
         - clear_cache

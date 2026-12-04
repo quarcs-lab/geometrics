@@ -1,0 +1,310 @@
+---
+title: "Spatial panel models: xsmle in Python"
+subtitle: "Fixed-effects SAR, SDM, SEM, SDEM and SAC panels, static or dynamic, checked against Stata's xsmle"
+---
+
+Cross-sectional spatial models (see [Spatial spillovers](spillovers.qmd)) use one
+period at a time. With a panel, fixed effects can absorb everything about a region
+that does not change over time, and everything about a period that hits all regions
+alike. `analyze_spatial_panel_model` estimates the fixed-effects spatial panel models
+of Belotti, Hughes and Piano Mortari (2017), the Stata `xsmle` command, by maximum
+likelihood. Its option names follow `xsmle` (`model=`, `fe_type=`, `leeyu=`, `dlag=`,
+`durbin=`, `vce=`, `vceeffects=`).
+
+This article re-runs the workflow of the
+[Stata spatial panel tutorial](https://carlos-mendez.org/tutorials/stata_sp_regression_panel/)
+on Baltagi's cigarette demand panel and puts each estimate next to the output of
+`xsmle` 1.4.5. Those numbers come from a Stata run committed with the test suite
+(`tests/fixtures/xsmle`).
+
+```{python}
+import warnings
+
+warnings.filterwarnings("ignore")
+
+from pathlib import Path
+
+import pandas as pd
+
+import geometrics as gm
+
+w, df, df_dict = gm.data.load_cigarettes()
+df = gm.set_labels(df, df_dict, set_panel=True)
+
+# xsmle 1.4.5 output, exported by tests/fixtures/xsmle/xsmle_parity.do
+FIX = Path("../../tests/fixtures/xsmle")
+XS = pd.read_csv(FIX / "estimates.csv")
+XS_SCALARS = pd.read_csv(FIX / "scalars.csv")
+
+
+def vs_xsmle(res, run):
+    """geometrics and xsmle side by side (coefficients and standard errors)."""
+    xs = XS[(XS["run"] == run) & ~XS["eq"].str.contains("_")]
+    return pd.DataFrame(
+        {
+            "equation": res.df["equation"],
+            "term": res.df["term"],
+            "geometrics": res.df["estimate"].to_numpy(),
+            "xsmle": xs["b"].to_numpy(),
+            "SE geometrics": res.df["se"].to_numpy(),
+            "SE xsmle": xs["se"].to_numpy(),
+        }
+    ).round(6)
+
+
+def xsmle_ll(run):
+    s = XS_SCALARS[(XS_SCALARS["run"] == run) & (XS_SCALARS["name"] == "ll")]
+    return float(s["value"].iloc[0])
+
+
+df[["state", "year", "logc", "logp", "logy"]].head()
+```
+
+The panel covers 46 US states from 1963 to 1992 (1,380 state-years):
+
+- **outcome:** `logc`, log real cigarette sales per capita;
+- **covariates:** `logp`, log real price, and `logy`, log real income per capita.
+
+There is no geometry. The spatial structure ships as a row-standardized
+first-order contiguity matrix, so we pass `w=` and no `gdf=`. Panel ids, labels
+and roles come from the data dictionary, so the calls below name neither the
+outcome nor the covariates.
+
+## The model family
+
+With unit effects $\mu_i$ and period effects $\gamma_t$, the spatial Durbin model
+(SDM) is
+
+$$
+y_t = \rho W y_t + X_t \beta + W X_t \theta + \mu + \gamma_t \iota + \varepsilon_t .
+$$
+
+The other models switch terms on and off:
+
+| `model=` | Equation | Spillovers through |
+|---|---|---|
+| `"sar"` | $y_t = \rho W y_t + X_t\beta + \dots$ | the outcome lag (global feedback) |
+| `"sdm"` | adds $W X_t\theta$ | outcome lag and neighbours' covariates |
+| `"sem"` | $y_t = X_t\beta + u_t,\ u_t = \lambda W u_t + \varepsilon_t$ | the error only (no impacts) |
+| `"sdem"` | SEM plus $W X_t\theta$ | neighbours' covariates (indirect impact $=\theta$) |
+| `"sac"` | outcome lag and spatial error | the outcome lag |
+| `"ols"` | no spatial terms | none (the within estimator) |
+
+`fe_type="ind"` removes unit effects, `"time"` period effects and `"both"` (the
+default) removes both. The likelihood is concentrated over the fixed effects, so the
+coefficients carry no constant. The recovered effects are reported afterwards.
+
+## A non-spatial baseline
+
+`model="ols"` is the fixed-effects (within) estimator and reproduces `xtreg, fe`:
+
+```{python}
+ols = gm.analyze_spatial_panel_model(df, w=w, model="ols", fe_type="both")
+coefs = ols.df[ols.df["equation"] == "Main"]
+pd.DataFrame(
+    {
+        "term": coefs["term"],
+        "geometrics": coefs["estimate"].round(6),
+        "xtreg fe + year dummies": XS[XS["run"] == "cig_xtfe_both"]["b"].to_numpy()[:2].round(6),
+    }
+)
+```
+
+## The spatial Durbin model with unit effects: exact parity
+
+With unit effects the two implementations solve the same problem, and they agree to
+every printed digit, standard errors included:
+
+```{python}
+sdm_ind = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", vceeffects="dm")
+print(f"log-likelihood: {sdm_ind.log_likelihood:.4f} (xsmle {xsmle_ll('cig_sdm_ind'):.4f})")
+vs_xsmle(sdm_ind, "cig_sdm_ind")
+```
+
+The recovered unit effects (`fixed_effects`), within, between and overall R² and the
+delta-method impacts match too. The [test suite](https://github.com/quarcs-lab/geometrics/blob/main/tests/test_spatial_panel_parity.py)
+pins every model (SAR, SDM, SEM, SDEM, SAC), the Lee-Yu option and the robust
+variances to about six significant digits.
+
+## Two-way effects
+
+Adding period effects:
+
+```{python}
+sdm = gm.analyze_spatial_panel_model(df, w=w, fe_type="both", vceeffects="dm")
+sdm.gt
+```
+
+```{python}
+print(f"log-likelihood: {sdm.log_likelihood:.4f} (xsmle {xsmle_ll('cig_sdm_both'):.4f})")
+vs_xsmle(sdm, "cig_sdm_both")
+```
+
+The estimates agree to about four decimals but not to the last digit, for two
+reasons.
+
+- **Different likelihood.** With time effects, `xsmle` demeans the outcome before
+  forming its spatial lag. geometrics forms the lag first, which is the exact
+  likelihood of the stated model. The two differ only through the cross-sectional
+  means of $Wy$.
+- **No convergence in xsmle.** `xsmle` flags this run as not converged. The exact
+  likelihood is higher at the geometrics estimates, as the log-likelihoods above
+  show.
+
+`xsmle` can also be pushed onto the exact likelihood. Fit unit effects and add year
+dummies as regressors: the dummies are never spatially lagged. On the panel of
+the Stata workshop, that run reproduces the geometrics two-way estimates to eight
+digits, and the test suite checks it.
+
+## Impacts, not coefficients
+
+In a model with $\rho W y$, a change in one state's price reaches its neighbours and
+feeds back, so no single coefficient describes the association. The impacts do:
+
+- **direct:** the average own-state association, feedback included;
+- **indirect:** the spillover to other states;
+- **total:** the sum of the two.
+
+```{python}
+sdm.fig
+```
+
+```{python}
+sdm.impacts.round(4)
+```
+
+`vceeffects="sim"` (the default) draws standard errors by Monte Carlo from the
+estimated variance. `"dm"` uses the delta method, which is deterministic and
+matches `xsmle`'s `vceeffects(dm)`. The point estimates are analytic either way.
+
+## Does the SDM simplify?
+
+For the SDM, `wald` holds the tests that the tutorial runs with `test` and `testnl`:
+
+- $\theta = 0$: the model reduces to SAR;
+- $\rho = 0$: it reduces to SLX;
+- $\theta + \rho\beta = 0$: it reduces to SEM (the common-factor restriction).
+
+```{python}
+wald = sdm.wald[["test", "statistic", "df", "p"]].copy()
+ref = pd.read_csv(FIX / "wald.csv").set_index("name")
+wald["xsmle"] = [
+    ref.loc[f"cig_wald_{k}_both", "chi2"] for k in ("theta0", "rho0", "common")
+]
+wald.round(4)
+```
+
+All three restrictions are rejected, so the SDM stays.
+
+```{python}
+print(sdm.interpret())
+```
+
+## Lee-Yu: removing the incidental-parameter bias
+
+With $T$ fixed, the direct approach underestimates $\sigma^2$. With period effects
+it also biases $\rho$. `leeyu=True` applies the Lee and Yu (2010) orthogonal
+transformation. With unit effects it is identical to `xsmle`'s `leeyu` option: the
+coefficients stay the same, $\sigma^2$ is scaled by $T/(T-1)$ and $N = n(T-1)$.
+
+```{python}
+ly_ind = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", leeyu=True, vceeffects="dm")
+vs_xsmle(ly_ind, "cig_sdm_ind_leeyu")
+```
+
+With period effects, `xsmle` 1.4.5 silently switches `type(both, leeyu)` to unit
+effects (its output equals the table above). geometrics applies the textbook
+transformation for time and two-way effects instead:
+
+```{python}
+ly = gm.analyze_spatial_panel_model(df, w=w, fe_type="both", leeyu=True, vceeffects="dm")
+pd.DataFrame(
+    {
+        "term": ly.df["term"],
+        "direct two-way": sdm.df["estimate"].round(4),
+        "Lee-Yu two-way": ly.df["estimate"].round(4),
+    }
+)
+```
+
+## Dynamics
+
+`dlag=1` adds $\tau y_{t-1}$, `dlag=2` adds $\psi W y_{t-1}$ and `dlag=3` adds both.
+The first period becomes the initial condition. The QML estimates are then
+bias-corrected:
+
+- unit effects: Yu, de Jong and Lee (2008);
+- period effects: Lee and Yu (2010b);
+- two-way effects: both corrections.
+
+Impacts come in a short-run and a long-run version.
+
+```{python}
+dyn = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", dlag=2, vceeffects="dm")
+print(f"log-likelihood: {dyn.log_likelihood:.4f} (xsmle {xsmle_ll('cig_sdm_ind_dlag2'):.4f})")
+vs_xsmle(dyn, "cig_sdm_ind_dlag2")
+```
+
+`xsmle` reports the uncorrected QML log-likelihood and standard errors, so those
+columns match exactly. The corrected coefficients differ slightly. `xsmle` inverts
+$(I - \rho W)$ with a routine that assumes a symmetric matrix, which a
+row-standardized contiguity matrix is not. geometrics uses the exact inverse. With
+a symmetric $W$ the two corrections coincide, and the test suite checks this.
+
+This panel is very persistent. With both lags, the estimated process is close to a
+unit root, and geometrics says so in `notes`. Read its long-run impacts with care:
+
+```{python}
+dyn3 = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", dlag=3, vceeffects="dm")
+for note in dyn3.notes:
+    print("-", note)
+```
+
+```{python}
+dyn3.impacts.round(4)
+```
+
+## Robust standard errors
+
+`vce="cluster"` clusters by state. `vce="dkraay"` uses Driscoll-Kraay errors, which
+are robust to cross-sectional and serial correlation. Both reproduce `xsmle`'s
+`vce(robust)` and `vce(dkraay #)`:
+
+```{python}
+dk = gm.analyze_spatial_panel_model(
+    df, w=w, fe_type="ind", vce="dkraay", dkraay_lags=2, vceeffects="dm"
+)
+vs_xsmle(dk, "vce_sdm_ind_dkraay2")
+```
+
+## Where geometrics and xsmle differ
+
+| Topic | xsmle 1.4.5 | geometrics |
+|---|---|---|
+| Time/two-way likelihood | demeans $y$, then applies $W$ | applies $W$, then demeans (exact) |
+| `leeyu` with time effects | switches to unit effects | textbook Lee-Yu transformation |
+| Dynamic bias correction | symmetric-matrix inverses, unit-root term on every parameter, no time-effects term | exact inverses, Yu-de Jong-Lee and Lee-Yu (2010b) terms |
+| SAC with unit effects | prints $\sigma^2 T/(T-1)$ | prints $\sigma^2$ (same log-likelihood and variance) |
+
+Everything else (models, unit-effects estimates, variances, R², fixed effects,
+impacts and Wald tests) reproduces `xsmle`.
+
+## Try it
+
+[`learn_spatial_panel_effects`](../reference/learn_spatial_panel_effects.qmd) plants
+common period shocks in a simulated panel. With unit effects only, those shocks look
+like spatial spillovers and inflate $\rho$. Adding time effects recovers the truth.
+
+```{python}
+gm.learn_spatial_panel_effects().fig
+```
+
+## Where next
+
+- [Spatial spillovers](spillovers.qmd): the cross-sectional spreg suite and its
+  diagnostics
+- [API reference](../reference/analyze_spatial_panel_model.qmd): every option, with
+  Colab notebooks
+
+Belotti, F., Hughes, G., and Piano Mortari, A. (2017). Spatial panel-data models
+using Stata. *The Stata Journal*, 17(1), 139-180.

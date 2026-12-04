@@ -36,6 +36,11 @@ cs = gm.set_panel(cs, entity="gid", time="year")
 gdf = gdf.loc[gdf["gid"].isin(cs["gid"])].copy()
 """
 )
+CIGARETTES = """\
+w, df, dictionary = gm.data.load_cigarettes()
+df = gm.set_labels(df, dictionary, set_panel=True)
+display(df[["state", "year", "logc", "logp", "logy"]].head())
+"""
 LOCAL = """\
 import geopandas as gpd
 import numpy as np
@@ -162,6 +167,22 @@ display(growth.head())""",
         'gm.analyze_spatial_diagnostics(cs, "growth", ["ln_initial"], gdf=gdf)',
         "print(result.recommendation)\nprint(result.reasoning)",
     ),
+    "analyze_spatial_panel_model": result(
+        "Fit a two-way fixed-effects spatial Durbin model to Baltagi's cigarette demand panel, as Stata's xsmle does. The impacts include feedback through neighboring states, and the Wald tests ask whether the model simplifies to SAR or SEM.",
+        CIGARETTES,
+        """gm.analyze_spatial_panel_model(
+    df, w=w, model="sdm", fe_type="both", vceeffects="dm"
+)""",
+        """display(result.gt)
+display(result.impacts)
+display(result.wald)
+# Lee-Yu: the same model without the incidental-parameter bias in sigma2 and rho.
+leeyu = gm.analyze_spatial_panel_model(
+    df, w=w, fe_type="both", leeyu=True, vceeffects="dm"
+)
+print(f"rho: {result.rho:.4f} direct vs {leeyu.rho:.4f} Lee-Yu")
+display(result.fig)""",
+    ),
     "analyze_spatial_model_by_weights": result(
         "Change the neighbors while keeping the regression specification fixed. Compare the impact estimates under queen contiguity and six nearest neighbors.",
         BOLIVIA_CS,
@@ -239,6 +260,10 @@ SANDBOXES = {
         "rho=0.7",
         "Compare estimated OLS and SAR slopes against the planted slope.",
     ),
+    "learn_spatial_panel_effects": (
+        "time_shock_sd=1.0",
+        "Set time_shock_sd to zero and check whether the two specifications now agree on rho.",
+    ),
     "learn_beta_convergence": (
         "convergence_rate=0.03",
         "Reduce the planted convergence rate and compare it with the fitted rate.",
@@ -276,6 +301,14 @@ for method, (args, question) in SANDBOXES.items():
 
 EXAMPLES.update(
     {
+        "load_cigarettes": Example(
+            "Load Baltagi's US cigarette demand panel with its state contiguity weights. There is no geometry: pass the weights to the spatial panel estimator.",
+            "",
+            """weights, panel, dictionary = gm.data.load_cigarettes()
+print(f"{weights.n} states; {len(panel):,} observations; {panel['year'].min()}-{panel['year'].max()}")
+display(panel[["state", "year", "logc", "logp", "logy"]].head())
+display(dictionary)""",
+        ),
         "read_gdf": Example(
             "Validate district geometries loaded from the case study. The same function accepts a GeoJSON or GeoPackage path.",
             INDIA,

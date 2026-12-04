@@ -44,9 +44,14 @@ Users provide:
   rows / zero variance `ValueError` → estimate → build themed figure → frozen result.
   Advisory degradation uses `GeometricsWarning` only.
 - All df/gdf/W alignment goes through `_geo._align_cross_section` / `_align_panel_wide`
-  (gdf/W row order; `w_subset` + re-standardize when rows drop). Never hand-align.
+  / `_align_panel_long` (gdf/W row order; `_restrict_weights` keeps edge values and
+  re-standardizes when rows drop). `_align_panel_long` is the spatial-panel path: it
+  follows `w.id_order`, works without a gdf, and balances the panel by dropping gapped
+  units with a warning. Never hand-align.
 - spreg impacts are computed in-package from `betas` + `vm` (term lookup by `name_x`
-  labels), never scraped from printed summaries.
+  labels), never scraped from printed summaries. Spatial panel impacts
+  (`_panel_impacts`) likewise come from the engine's estimates + VCV, looked up by
+  `(equation, term)` label, never by position.
 
 ## Function documentation and Colab
 
@@ -75,11 +80,19 @@ Users provide:
 - Known-answer style: synthetic lattice DGPs with planted parameters (SAR field, planted
   β-convergence, planted Markov chain); result-surface tests (frozen, fig traces,
   interpret() has no causal words); paper-parity tests against the India Table 1.
+- `analyze_spatial_panel_model` is pinned to genuine Stata `xsmle` 1.4.5 output in
+  `tests/fixtures/xsmle` (regenerate with the do-files there, then
+  `uv run python tools/build_xsmle_fixtures.py`); `tests/_xsmle_reference.py`
+  reproduces the xsmle conventions geometrics deliberately does not adopt.
+- `lattice_gdf` cells use `x0 + step` edges, so with the default 0.1 step the far
+  corner cell is a queen island (floating-point drift). Tests that need rows summing
+  to one build weights with `make_weights` (which attaches islands).
 
 ## Version sync
 
-The version lives in TWO places: `pyproject.toml` and `src/geometrics/__init__.py`
-(`__version__`). Keep them in sync when bumping.
+The version lives in THREE files: `pyproject.toml`, `src/geometrics/__init__.py`
+(`__version__`) and `CITATION.cff` (with `date-released`). Run `uv lock` after
+bumping so the lockfile records it too. Keep them in sync.
 
 ## Case-study data
 
