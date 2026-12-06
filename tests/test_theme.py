@@ -357,3 +357,14 @@ def test_dark_theme_styles_great_tables(sar_field, grid_gdf, grid_w):
         theme="dark",
     )
     assert "#0f2140" in res.gt.as_raw_html()
+
+
+def test_continuous_map_keeps_the_vector_default():
+    """GWR-style continuous maps are drawn by callers that pass tiles explicitly."""
+    import inspect
+
+    from geometrics._mapping import categorical_map, classified_map, continuous_map
+
+    assert inspect.signature(continuous_map).parameters["tiles"].default is None
+    for builder in (classified_map, categorical_map):
+        assert inspect.signature(builder).parameters["tiles"].default == "auto"

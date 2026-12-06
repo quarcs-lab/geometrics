@@ -39,10 +39,35 @@ Users provide:
 - Figures: Plotly only, themed via `_theme.apply_default_layout`; entity hover through
   `customdata`; never call `.show()`. Maps: `go.Choroplethmap` (MapLibre tiles) or
   `tiles=None` → `go.Choropleth` vector (deterministic PNG export). No matplotlib/splot.
+  Every public map takes `tiles="auto"` (positron in the light theme, darkmatter in the
+  dark one, via `_theme.resolve_tiles`); `_mapping.continuous_map` keeps `None`.
+- Themes: `gm.set_theme("light"|"dark")` is package-wide; every `explore_*`/`analyze_*`
+  is decorated `@themed` and takes a keyword-only `theme: str | None = None` (just
+  before `title`) that styles that call only (a ContextVar, thread-safe for Streamlit).
+  `learn_*` follow the global theme. Colors come only from `_theme.active()` tokens
+  (`ink()`, `lisa_colors()`, `.neutral`, `.refline`, ...) — never a hard-coded light
+  color — and every Great Table is built as `style_gt(GT(...))`. The light theme must
+  stay byte-identical (tests/test_theme.py guards the tokens).
+- Results print as one compact line and, in a notebook, display figure (else gt, else
+  df) followed by the `interpret()` Markdown — both from the `Interpretable` mixin, so
+  result dataclasses are declared `@dataclass(frozen=True, repr=False)`.
+- Spatial-model names are the acronyms `ols|sar|sem|slx|sdm|sdem|sac` everywhere.
+- Renames go through `_deprecation` (`renamed_kwargs`, `renamed_value`,
+  `DeprecatedKeyDict`, `warn_deprecated`): the old spelling keeps working for one
+  release with a `GeometricsDeprecationWarning` (a FutureWarning, so users see it) and
+  is deleted at `REMOVAL_VERSION`. Tag every alias line `# REMOVED IN <version>`;
+  tests/test_deprecation.py fails the release that forgets to delete them. pytest
+  turns these warnings into errors, so internal code and tests use only new names.
+- Warnings use `stacklevel=find_stack_level()` (never a hard-coded number), so they
+  point at the user's line whatever decorators sit in between.
+- Monte-Carlo defaults: `seed=12345` in explore_*/analyze_* (sandboxes keep 0).
+- Docstrings have no `Examples` section (tests/test_docstrings.py): the runnable
+  examples are the recipes in `tools/reference_examples.py`.
 - Validation order in every function body: `ensure_dataframe`/`ensure_geodataframe` →
   `resolve_panel(...)` → missing column `KeyError` → non-numeric `TypeError` → too few
   rows / zero variance `ValueError` → estimate → build themed figure → frozen result.
-  Advisory degradation uses `GeometricsWarning` only.
+  (`@themed` validates `theme=` on entry, before all of these.) Advisory degradation
+  uses `GeometricsWarning` only.
 - All df/gdf/W alignment goes through `_geo._align_cross_section` / `_align_panel_wide`
   / `_align_panel_long` (gdf/W row order; `_restrict_weights` keeps edge values and
   re-standardizes when rows drop). `_align_panel_long` is the spatial-panel path: it

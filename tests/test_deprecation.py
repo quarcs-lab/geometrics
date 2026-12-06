@@ -125,3 +125,23 @@ def test_aliases_are_removed_on_schedule():
         f"geometrics {gm.__version__} >= {REMOVAL_VERSION}: delete every alias tagged "
         f"'# REMOVED IN {REMOVAL_VERSION}' and geometrics._deprecation's users"
     )
+
+
+def test_public_renames_are_registered():
+    """Every deprecated keyword maps onto a real parameter of its function."""
+    import inspect
+
+    expected = {
+        "analyze_spatial_panel_model": {
+            "vce": "vcov",
+            "nsim": "n_draws",
+            "vceeffects": "impacts_vcov",
+        },
+        "analyze_beta_convergence": {"weights": "w"},
+    }
+    for name, renames in expected.items():
+        fn = getattr(gm, name)
+        assert fn.__deprecated_kwargs__ == renames
+        params = inspect.signature(fn).parameters
+        for old, new in renames.items():
+            assert new in params and old not in params
