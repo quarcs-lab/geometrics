@@ -34,9 +34,9 @@ BUTTONS = {
 }
 REPO = "quarcs-lab/geometrics"
 SITE = "https://quarcs-lab.github.io/geometrics"
-# Tested package revision: the v0.2.3 merge commit (0.2.2 deprecations removed).
+# Tested package revision: the v0.2.4 merge commit (India paper replication).
 # Update the pin and execute the reference notebooks when their examples change API.
-PACKAGE_REF = "79c7b989af90b816bc065d22d54f02b08d7b24e1"
+PACKAGE_REF = "f5978a172d3d10b1d59546ed0f084d23da86ef46"
 OPENING = "<!-- geometrics-reference-colab -->"
 CLOSING = "<!-- /geometrics-reference-colab -->"
 EXAMPLE_OPENING = "<!-- geometrics-reference-example -->"
