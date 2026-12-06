@@ -55,8 +55,10 @@ Users provide:
 - Renames go through `_deprecation` (`renamed_kwargs`, `renamed_value`,
   `DeprecatedKeyDict`, `warn_deprecated`): the old spelling keeps working for one
   release with a `GeometricsDeprecationWarning` (a FutureWarning, so users see it) and
-  is deleted at `REMOVAL_VERSION`. Tag every alias line `# REMOVED IN <version>`;
-  tests/test_deprecation.py fails the release that forgets to delete them. pytest
+  is deleted at `REMOVAL_VERSION` (set it to the release after the next one when you
+  add an alias). Tag every alias line `# REMOVED IN <that version>`;
+  tests/test_deprecation.py checks the tags match it and fails the release that
+  reaches them with the aliases still there. None is registered since 0.2.3. pytest
   turns these warnings into errors, so internal code and tests use only new names.
 - Warnings use `stacklevel=find_stack_level()` (never a hard-coded number), so they
   point at the user's line whatever decorators sit in between.

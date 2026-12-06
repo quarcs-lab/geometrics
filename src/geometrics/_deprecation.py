@@ -3,7 +3,9 @@
 Every alias registered through these helpers warns with a
 :class:`~geometrics.GeometricsDeprecationWarning` naming its replacement and the release
 that removes it (:data:`REMOVAL_VERSION`). Each alias is also tagged
-``# REMOVED IN 0.2.3`` at its definition, so the removal is a grep-and-delete.
+``# REMOVED IN <version>`` at its definition, so the removal is a grep-and-delete, and
+tests/test_deprecation.py fails the release that reaches the tag with the alias still in
+place. The 0.2.2 renames were removed in 0.2.3; no alias is registered now.
 """
 
 from __future__ import annotations
@@ -23,7 +25,9 @@ __all__ = [
     "warn_deprecated",
 ]
 
-REMOVAL_VERSION = "0.2.3"
+#: The release that deletes the registered aliases. When adding an alias, set this to the
+#: release after the next one and tag the alias with it (a test checks the two agree).
+REMOVAL_VERSION = "0.2.4"
 
 P = ParamSpec("P")
 R = TypeVar("R")

@@ -118,10 +118,11 @@ Results are immutable — build a new call rather than mutating a result.
   every `explore_*` / `analyze_*` call also takes `theme=` for that call only. Maps
   take `tiles="auto"` (a light or dark basemap to match); `tiles=None` gives a
   tile-free vector map for deterministic PNG export.
-- Spatial-model names are `ols`, `sar`, `sem`, `slx`, `sdm`, `sdem` and `sac`. Older
-  spellings (`"lag"`, `"durbin"`, ...; `vce=`, `nsim=`) still work in 0.2.2 with a
-  `GeometricsDeprecationWarning` and will be removed in 0.2.3 — generate the new
-  names.
+- Spatial-model names are `ols`, `sar`, `sem`, `slx`, `sdm`, `sdem` and `sac`; the
+  panel model's options are `vcov=`, `n_draws=` and `impacts_vcov=`, and
+  `analyze_beta_convergence` takes `w=`. The spellings of 0.2.1 and earlier
+  (`"lag"`, `"durbin"`, ...; `vce=`, `nsim=`, `weights=`) were removed in 0.2.3 and
+  raise an error.
 - `explore_lisa_cluster_map(..., adjust="fdr")` controls the false-discovery rate
   across all units; `.fig` shows the map beside its Moran scatterplot (`.fig_map`
   and `.fig_scatter` hold each panel).

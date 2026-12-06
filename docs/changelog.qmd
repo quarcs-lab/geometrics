@@ -2,6 +2,25 @@
 title: "Changelog"
 ---
 
+## 0.2.3
+
+### Removed
+
+The spellings renamed in 0.2.2, which warned for one release, now raise an error:
+
+- the model names `"lag"`, `"error"`, `"durbin"` and `"durbin_error"`: use `"sar"`,
+  `"sem"`, `"sdm"` and `"sdem"`;
+- `analyze_spatial_panel_model(vce=, nsim=, vceeffects=)`: use `vcov=`, `n_draws=` and
+  `impacts_vcov=`. The result's `.vce` is gone (use `.vcov_type`), and so are the
+  `options["nsim"]` and `options["vceeffects"]` keys (use `"n_draws"` and
+  `"impacts_vcov"`);
+- `analyze_beta_convergence(weights=)`: use `w=`.
+
+### Fixes
+
+- The Analyze app names the units its convergence and inequality pages leave out by
+  their names ("Lahul & Spiti"), not their ids ("Himachal PradeshLahul and Spiti").
+
 ## 0.2.2
 
 ### Breaking changes

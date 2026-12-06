@@ -447,37 +447,35 @@ def test_by_weights_default_suite(sar_field, grid_gdf):
 
 
 # ---------------------------------------------------------------------------
-# Deprecated model names (lag/error/durbin/durbin_error) — REMOVED IN 0.2.3
+# Model names are the acronyms; the descriptive names were removed in 0.2.3
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("old", "new"),
-    [("lag", "sar"), ("error", "sem"), ("durbin", "sdm"), ("durbin_error", "sdem")],
-)
-def test_old_model_names_warn_and_match_the_acronyms(
-    sar_field, grid_gdf, grid_w, old, new
-):
-    from geometrics import GeometricsDeprecationWarning
-
-    fresh = _lag_result(sar_field, grid_gdf, grid_w, model=new)
-    with pytest.warns(GeometricsDeprecationWarning, match=f"model='{old}'") as rec:
-        legacy = _lag_result(sar_field, grid_gdf, grid_w, model=old.upper())
-    assert rec[0].filename == __file__
-    assert legacy.model == new
-    pd.testing.assert_frame_equal(legacy.df, fresh.df)
+@pytest.mark.parametrize("old", ["lag", "error", "durbin", "durbin_error"])
+def test_removed_model_names_are_refused(sar_field, grid_gdf, grid_w, old):
+    with pytest.raises(ValueError, match=f"unknown model '{old}'.*'sdm'"):
+        _lag_result(sar_field, grid_gdf, grid_w, model=old)
 
 
-def test_by_weights_accepts_old_model_names(sar_field, grid_gdf):
-    from geometrics import GeometricsDeprecationWarning
+def test_model_acronyms_ignore_case(sar_field, grid_gdf, grid_w):
+    res = _lag_result(sar_field, grid_gdf, grid_w, model="SAR")
+    assert res.model == "sar"
 
-    kw = dict(gdf=grid_gdf, entity="unit", time="year", n_draws=N_DRAWS)
+
+def test_by_weights_refuses_removed_model_names(sar_field, grid_gdf):
     weights = {"queen": make_weights(grid_gdf, method="queen")}
-    with pytest.warns(GeometricsDeprecationWarning, match="model='durbin'"):
-        res = analyze_spatial_model_by_weights(
-            sar_field, "y", ["x1", "x2"], weights=weights, model="durbin", **kw
+    with pytest.raises(ValueError, match="unknown model 'durbin'"):
+        analyze_spatial_model_by_weights(
+            sar_field,
+            "y",
+            ["x1", "x2"],
+            gdf=grid_gdf,
+            weights=weights,
+            model="durbin",
+            entity="unit",
+            time="year",
+            n_draws=N_DRAWS,
         )
-    assert res.model == "sdm"
 
 
 def test_default_model_is_sdm():

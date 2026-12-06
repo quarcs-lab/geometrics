@@ -33,7 +33,6 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from scipy import stats
 
-from geometrics._deprecation import DeprecatedKeyDict, renamed_kwargs
 from geometrics._geo import _align_panel_long, resolve_gdf_entity
 from geometrics._impacts import stars
 from geometrics._labels import resolve_label, resolve_labels
@@ -527,9 +526,6 @@ def _fe_map(
 
 
 @themed
-@renamed_kwargs(  # REMOVED IN 0.2.3
-    vce="vcov", nsim="n_draws", vceeffects="impacts_vcov"
-)
 def analyze_spatial_panel_model(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -601,20 +597,16 @@ def analyze_spatial_panel_model(
         name not in ``covariates`` enters only through its spatial lag.
     vcov
         Standard errors: ``"oim"`` (observed information), ``"cluster"`` (clustered by
-        entity) or ``"dkraay"`` (Driscoll-Kraay). Stata's ``vce()`` option; the
-        ``vce=`` spelling used until 0.2.1 still works with a deprecation warning
-        until 0.2.3.
+        entity) or ``"dkraay"`` (Driscoll-Kraay). Stata's ``vce()`` option.
     dkraay_lags
         Bartlett lag truncation for Driscoll-Kraay; ``None`` uses
         ``floor(4 (T/100)^(2/9))``. ``options["dkraay_lags"]`` records the lag used.
     impacts_vcov
         Impact standard errors: ``"sim"`` (Monte-Carlo, default) or ``"dm"`` (delta
         method). Point impacts are evaluated at the estimates either way (xsmle's
-        ``vceeffects(sim)`` prints the mean of its draws instead). Formerly
-        ``vceeffects=`` (deprecated, removed in 0.2.3).
+        ``vceeffects(sim)`` prints the mean of its draws instead).
     n_draws
-        Monte-Carlo draws for ``impacts_vcov="sim"``. Formerly ``nsim=`` (deprecated,
-        removed in 0.2.3).
+        Monte-Carlo draws for ``impacts_vcov="sim"``.
     seed
         Seed for the Monte-Carlo draws (reproducible by default).
     entity, time
@@ -937,27 +929,20 @@ def analyze_spatial_panel_model(
         time_effects=time_effects,
         uncorrected=uncorrected,
         converged=fit.converged,
-        options=DeprecatedKeyDict(
-            {
-                "impacts_vcov": vceeffects,
-                "n_draws": nsim if vceeffects == "sim" else 0,
-                "seed": seed,
-                "dkraay_lags": (
-                    (
-                        dkraay_default_lags(fit.n_periods)
-                        if dkraay_lags is None
-                        else dkraay_lags
-                    )
-                    if vce == "dkraay"
-                    else None
-                ),
-                "durbin": tuple(durbin_vars),
-            },
-            aliases={
-                "vceeffects": "impacts_vcov",
-                "nsim": "n_draws",
-            },  # REMOVED IN 0.2.3
-            owner="SpatialPanelModelResult.options",
-        ),
+        options={
+            "impacts_vcov": vceeffects,
+            "n_draws": nsim if vceeffects == "sim" else 0,
+            "seed": seed,
+            "dkraay_lags": (
+                (
+                    dkraay_default_lags(fit.n_periods)
+                    if dkraay_lags is None
+                    else dkraay_lags
+                )
+                if vce == "dkraay"
+                else None
+            ),
+            "durbin": tuple(durbin_vars),
+        },
         notes=tuple(notes),
     )

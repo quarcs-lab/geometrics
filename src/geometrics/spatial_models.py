@@ -32,7 +32,6 @@ import plotly.graph_objects as go
 from pandas.api import types as pdt
 from plotly.subplots import make_subplots
 
-from geometrics._deprecation import renamed_value
 from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._impacts import (
     analytic_slx_impacts,
@@ -71,14 +70,6 @@ __all__ = [
 
 _MODELS = ("ols", "sar", "sem", "slx", "sdm", "sdem")
 _METHODS = ("ml", "gm")
-#: The descriptive names used until 0.2.1, mapped onto the acronyms that
-#: analyze_beta_convergence and analyze_spatial_panel_model already use.
-_MODEL_ALIASES = {  # REMOVED IN 0.2.3
-    "lag": "sar",
-    "error": "sem",
-    "durbin": "sdm",
-    "durbin_error": "sdem",
-}
 
 #: Models whose impact decomposition needs the spatial multiplier (Monte-Carlo SEs).
 _MC_IMPACT_MODELS = ("sar", "sdm")
@@ -504,9 +495,7 @@ def analyze_spatial_model(
         :class:`~geometrics.GeometricsWarning`.
     model
         ``"ols"``, ``"sar"`` (spatial lag), ``"sem"`` (spatial error), ``"slx"``,
-        ``"sdm"`` (spatial Durbin; default) or ``"sdem"`` (spatial Durbin error). The
-        names used until 0.2.1 (``"lag"``, ``"error"``, ``"durbin"``,
-        ``"durbin_error"``) still work with a deprecation warning until 0.2.3.
+        ``"sdm"`` (spatial Durbin; default) or ``"sdem"`` (spatial Durbin error).
     method
         ``"ml"`` (maximum likelihood) or ``"gm"`` (method of moments / GMM; not
         available for ``sdem``). OLS-based models (``ols`` / ``slx``) ignore it.
@@ -562,7 +551,7 @@ def analyze_spatial_model(
     outcome, covs = _resolve_variables(
         df, outcome, covariates, fixed_effects, func=func
     )
-    model = renamed_value(str(model).lower(), _MODEL_ALIASES, arg="model", func=func)
+    model = str(model).lower()
     method = str(method).lower()
     if model not in _MODELS:
         raise ValueError(
@@ -1142,9 +1131,7 @@ def analyze_spatial_model_by_weights(
         Covariate whose impacts are compared. Defaults to the first covariate.
     model
         ``"sar"``, ``"slx"``, ``"sdm"`` (default) or ``"sdem"`` — a model with a
-        defined impact decomposition. Estimated by ML. The names used until 0.2.1
-        (``"lag"``, ``"durbin"``, ``"durbin_error"``) still work with a deprecation
-        warning until 0.2.3.
+        defined impact decomposition. Estimated by ML.
     period
         Period to model; ``None`` uses the latest period and records a note.
     entity, time
@@ -1186,7 +1173,7 @@ def analyze_spatial_model_by_weights(
     outcome, covs = _resolve_variables(
         df, outcome, covariates, fixed_effects, func=func
     )
-    model = renamed_value(str(model).lower(), _MODEL_ALIASES, arg="model", func=func)
+    model = str(model).lower()
     if model not in _MODELS:
         raise ValueError(
             f"{func}: unknown model {model!r}; choose from {list(_MODELS)}"
