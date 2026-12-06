@@ -93,14 +93,6 @@ def ExploreApp(*, run: bool = True, **run_kwargs: Any):
     **run_kwargs
         Server options forwarded to ``streamlit run`` — ``port``, ``host``,
         ``headless``, ``base_url_path``.
-
-    Examples
-    --------
-    ```python
-    import geometrics.streamlit_app as apps
-
-    apps.ExploreApp(port=8601)  # doctest: +SKIP
-    ```
     """
     return _launch("explore", run=run, **run_kwargs)
 

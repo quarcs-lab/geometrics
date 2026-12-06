@@ -325,30 +325,6 @@ def analyze_markov_transitions(
     ``prais`` is measure ``"D"`` (the determinant index :math:`1 - |\det P|`), and
     ``bartholomew`` is measure ``"B1"`` (the trace index weighted by the first period's
     observed state distribution).
-
-    Examples
-    --------
-    Three groups of regions that keep their income rank from year to year:
-
-    ```python
-    import numpy as np
-    import pandas as pd
-
-    from geometrics.distribution_dynamics import analyze_markov_transitions
-
-    rng = np.random.default_rng(0)
-    units = [f"r{i}" for i in range(9)]
-    base = np.repeat([1.0, 2.0, 3.0], 3)
-    df = pd.DataFrame(
-        [
-            {"region": u, "year": y, "income": b + rng.normal(0, 0.5)}
-            for y in (2000, 2001, 2002, 2003)
-            for u, b in zip(units, base)
-        ]
-    )
-    res = analyze_markov_transitions(df, "income", entity="region", time="year", k=3)
-    res.p.round(2)
-    ```
     """
     func = "analyze_markov_transitions"
     df = ensure_dataframe(df)
@@ -604,38 +580,6 @@ def analyze_spatial_markov(
     ValueError
         If ``k < 2`` or ``m < 2``, the panel is unbalanced, fewer than two periods are
         observed, or the weights ids do not match the geometry.
-
-    Examples
-    --------
-    A 3x3 lattice where income levels follow a smooth spatial gradient:
-
-    ```python
-    import geopandas as gpd
-    import numpy as np
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.distribution_dynamics import analyze_spatial_markov
-    from geometrics.weights import make_weights
-
-    cells = [box(x, y, x + 1, y + 1) for y in range(3) for x in range(3)]
-    gdf = gpd.GeoDataFrame(
-        {"region": [f"r{i}" for i in range(9)]}, geometry=cells, crs="EPSG:4326"
-    )
-    w = make_weights(gdf, method="queen")
-    rng = np.random.default_rng(1)
-    df = pd.DataFrame(
-        [
-            {"region": f"r{i}", "year": y, "income": 1.0 + i / 4 + rng.normal(0, 0.3)}
-            for y in (2000, 2001, 2002, 2003)
-            for i in range(9)
-        ]
-    )
-    res = analyze_spatial_markov(
-        df, "income", gdf=gdf, w=w, entity="region", time="year", k=2, m=2
-    )
-    res.p_global.round(2)
-    ```
     """
     func = "analyze_spatial_markov"
     df = ensure_dataframe(df)

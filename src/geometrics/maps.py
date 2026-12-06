@@ -151,35 +151,6 @@ def explore_choropleth_map(
         Frozen result with ``df`` (entity, value, class label), ``fig``,
         ``gdf_plotted`` (the WGS84 geometry actually drawn, value and class
         attached), the applied ``bins``, and ``notes``.
-
-    Examples
-    --------
-    Map a small two-period panel (latest period by default):
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.maps import explore_choropleth_map
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["a", "b", "c", "d"]},
-        geometry=[box(i % 2, i // 2, i % 2 + 1, i // 2 + 1) for i in range(4)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame(
-        {
-            "region": ["a", "b", "c", "d"] * 2,
-            "year": [2000] * 4 + [2010] * 4,
-            "gdppc": [1.0, 2.0, 3.0, 4.0, 1.5, 2.5, 3.5, 4.5],
-        }
-    )
-    res = explore_choropleth_map(
-        df, "gdppc", gdf=gdf, entity="region", time="year", k=2, tiles=None
-    )
-    print(res.period, res.bins)
-    ```
     """
     df = ensure_dataframe(df)
     gdf = ensure_geodataframe(gdf, func=_FUNC)

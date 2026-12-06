@@ -302,30 +302,6 @@ def explore_moran_plot(
         ``lag``, ``quadrant``), the quadrant-colored scatter ``fig``, the global
         Moran scalars (``moran_i``, ``expected_i``, ``p_sim``, ``z_sim``) and
         ``w_spec``.
-
-    Examples
-    --------
-    Moran's I on a four-cell strip where value increases smoothly west to east:
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.dependence import explore_moran_plot
-    from geometrics.weights import make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["a", "b", "c", "d"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(4)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame({"region": ["a", "b", "c", "d"], "gdppc": [1.0, 2.0, 3.0, 4.0]})
-    res = explore_moran_plot(
-        df, "gdppc", gdf=gdf, w=make_weights(gdf), entity="region", permutations=99
-    )
-    print(res.df["quadrant"].tolist(), round(res.moran_i, 3))
-    ```
     """
     func = "explore_moran_plot"
     df = ensure_dataframe(df)
@@ -486,31 +462,6 @@ def explore_lisa_cluster_map(
         ``lag``, ``local_i``, ``quadrant``, ``p_sim``, ``cluster``), the cluster map
         ``fig``, the cluster-colored ``fig_scatter``, the global test scalars, the
         per-class counts and ``w_spec``.
-
-    Examples
-    --------
-    LISA on a four-cell strip (tiny n, so nothing is significant at 5%):
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.dependence import explore_lisa_cluster_map
-    from geometrics.weights import make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["a", "b", "c", "d"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(4)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame({"region": ["a", "b", "c", "d"], "gdppc": [1.0, 2.0, 3.0, 4.0]})
-    res = explore_lisa_cluster_map(
-        df, "gdppc", gdf=gdf, w=make_weights(gdf), entity="region",
-        permutations=99, tiles=None,
-    )
-    print(res.df["cluster"].tolist())
-    ```
     """
     func = "explore_lisa_cluster_map"
     df = ensure_dataframe(df)
@@ -695,37 +646,6 @@ def explore_moran_over_time(
         ``p_sim``, ``n_obs``), the line-and-marker ``fig`` (filled markers flag
         ``p_sim < 0.05``; the dashed line marks E[I] under spatial randomness) and
         ``w_spec``.
-
-    Examples
-    --------
-    Two periods on a four-cell strip with a smooth west-east gradient:
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.dependence import explore_moran_over_time
-    from geometrics.weights import make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["a", "b", "c", "d"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(4)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame(
-        {
-            "region": ["a", "b", "c", "d"] * 2,
-            "year": [2000] * 4 + [2010] * 4,
-            "gdppc": [1.0, 2.0, 3.0, 4.0, 1.5, 2.5, 3.5, 4.5],
-        }
-    )
-    res = explore_moran_over_time(
-        df, "gdppc", gdf=gdf, w=make_weights(gdf), entity="region", time="year",
-        permutations=99,
-    )
-    print(res.df[["period", "n_obs"]].to_dict("list"))
-    ```
     """
     func = "explore_moran_over_time"
     df = ensure_dataframe(df)

@@ -74,27 +74,6 @@ def set_roles(
     -------
     pandas.DataFrame
         The same ``df``, with ``df.attrs["geometrics_roles"]`` updated.
-
-    Examples
-    --------
-    Declare the key variables once, then explore/analyze without repeating them:
-
-    ```python
-    import pandas as pd
-
-    import geometrics as gm
-
-    df = pd.DataFrame(
-        {
-            "region": ["A", "A", "B", "B"],
-            "year": [2000, 2001, 2000, 2001],
-            "gini": [0.42, 0.41, 0.35, 0.34],
-            "log_gdp_pc": [8.1, 8.2, 9.0, 9.1],
-        }
-    )
-    df = gm.set_panel(df, entity="region", time="year")
-    df = gm.set_roles(df, outcome="gini", covariates=["log_gdp_pc"])
-    ```
     """
     df = ensure_dataframe(df)
     if outcome is not None and outcome not in df.columns:

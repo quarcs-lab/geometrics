@@ -131,25 +131,6 @@ def geojson_interface(
     tuple of (dict, list)
         The FeatureCollection ``dict`` and the list of entity ids, in ``gdf`` row
         order.
-
-    Examples
-    --------
-    Two square cells become two identifiable features:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._mapping import geojson_interface
-
-    gdf = gpd.GeoDataFrame(
-        {"id": ["a", "b"]},
-        geometry=[box(0.0, 0.0, 1.0, 1.0), box(1.0, 0.0, 2.0, 1.0)],
-        crs="EPSG:4326",
-    )
-    fc, ids = geojson_interface(gdf, "id", simplify=None)
-    print(ids, fc["features"][0]["id"])
-    ```
     """
     g = _wgs84_simplified(gdf, entity, simplify)
     fc = dict(g.set_index(entity).__geo_interface__)
@@ -315,25 +296,6 @@ def classified_map(
     tuple of (plotly.graph_objects.Figure, tuple of float)
         The themed figure and the upper class bounds actually applied (empty for a
         continuous map).
-
-    Examples
-    --------
-    Three cells in two classes:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._mapping import classified_map
-
-    gdf = gpd.GeoDataFrame(
-        {"id": ["a", "b", "c"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(3)],
-        crs="EPSG:4326",
-    )
-    fig, bins = classified_map(gdf, [1.0, 2.0, 9.0], entity="id", k=2, tiles=None)
-    print(len(fig.data), bins)
-    ```
     """
     import mapclassify
 
@@ -438,31 +400,6 @@ def categorical_map(
     -------
     plotly.graph_objects.Figure
         The themed categorical map.
-
-    Examples
-    --------
-    Two categories with fixed colors:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._mapping import categorical_map
-
-    gdf = gpd.GeoDataFrame(
-        {"id": ["a", "b"]},
-        geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
-        crs="EPSG:4326",
-    )
-    fig = categorical_map(
-        gdf,
-        ["High-High", "Not significant"],
-        entity="id",
-        colors={"High-High": "#d7191c", "Not significant": "#d3d3d3"},
-        tiles=None,
-    )
-    print([trace.name for trace in fig.data])
-    ```
     """
     fc, ids, g = _geo_inputs(gdf, entity, simplify, func="categorical_map")
     labs = [str(x) for x in np.asarray(labels, dtype=object).ravel()]
@@ -556,32 +493,6 @@ def continuous_map(
     -------
     plotly.graph_objects.Figure
         The themed continuous map.
-
-    Examples
-    --------
-    A diverging surface with one masked cell:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._mapping import continuous_map
-
-    gdf = gpd.GeoDataFrame(
-        {"id": ["a", "b", "c"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(3)],
-        crs="EPSG:4326",
-    )
-    fig = continuous_map(
-        gdf,
-        [-1.0, 0.5, 2.0],
-        entity="id",
-        diverging=True,
-        midpoint=0.0,
-        mask=[False, True, False],
-    )
-    print([trace.name for trace in fig.data])
-    ```
     """
     fc, ids, g = _geo_inputs(gdf, entity, simplify, func="continuous_map")
     vals = _clean_values(values, len(g), func="continuous_map")

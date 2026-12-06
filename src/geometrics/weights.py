@@ -147,25 +147,6 @@ def make_weights(
     ------
     ValueError
         For an unknown ``method``, duplicate entity ids, or an out-of-range ``k``.
-
-    Examples
-    --------
-    Queen contiguity on a two-cell map (each cell has one neighbor):
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics.weights import make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["A", "B"]},
-        geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
-        crs="EPSG:4326",
-    )
-    w = make_weights(gdf, method="queen")
-    (w.neighbors["A"], w.geometrics_meta["spec"])
-    ```
     """
     from libpysal import weights as lw
     from libpysal.weights.util import attach_islands as _attach
@@ -370,25 +351,6 @@ def explore_connectivity_map(
     ConnectivityMapResult
         The per-entity neighbor-cardinality frame, the graph figure (``fig``), the
         cardinality histogram (``fig_hist``), the connectivity scalars and ``w_spec``.
-
-    Examples
-    --------
-    Connectivity of a two-cell map (each unit has exactly one neighbor):
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics.weights import explore_connectivity_map, make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["A", "B"]},
-        geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
-        crs="EPSG:4326",
-    )
-    res = explore_connectivity_map(gdf, w=make_weights(gdf), tiles=None)
-    (res.n_units, res.mean_neighbors)
-    ```
     """
     gdf = ensure_geodataframe(gdf, func="explore_connectivity_map")
     entity = resolve_gdf_entity(gdf, entity)

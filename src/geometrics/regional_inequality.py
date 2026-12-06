@@ -483,28 +483,6 @@ def analyze_inequality_over_time(
     ``Gini_Spatial`` draws permutations from NumPy's global RNG and has no seed
     parameter, so the global seed is set to a fixed value (12345) at the start of
     the spatial loop to make ``gini_spatial_p`` reproducible.
-
-    Examples
-    --------
-    Inequality trend across three regions over three years:
-
-    ```python
-    import pandas as pd
-
-    from geometrics.regional_inequality import analyze_inequality_over_time
-
-    df = pd.DataFrame(
-        {
-            "region": ["A", "B", "C"] * 3,
-            "year": [2000] * 3 + [2001] * 3 + [2002] * 3,
-            "gdppc": [10.0, 20.0, 40.0, 12.0, 21.0, 38.0, 14.0, 22.0, 36.0],
-        }
-    )
-    res = analyze_inequality_over_time(
-        df, "gdppc", entity="region", time="year", measures=("gini", "theil")
-    )
-    (res.df["gini"].round(3).tolist(), bool(res.summary.loc[0, "converging"]))
-    ```
     """
     func = "analyze_inequality_over_time"
     df = ensure_dataframe(df)
@@ -883,29 +861,6 @@ def analyze_theil_decomposition(
         If ``group`` varies within an entity (the offenders are named), defines
         fewer than two groups, or ``var`` has non-positive values (the offending
         entities are named).
-
-    Examples
-    --------
-    Two states with two districts each, over two years:
-
-    ```python
-    import pandas as pd
-
-    from geometrics.regional_inequality import analyze_theil_decomposition
-
-    df = pd.DataFrame(
-        {
-            "district": ["d1", "d2", "d3", "d4"] * 2,
-            "state": ["north", "north", "south", "south"] * 2,
-            "year": [2000] * 4 + [2001] * 4,
-            "income": [10.0, 12.0, 30.0, 36.0, 11.0, 13.0, 33.0, 40.0],
-        }
-    )
-    res = analyze_theil_decomposition(
-        df, "income", "state", entity="district", time="year"
-    )
-    res.df[["time", "between_share"]].round(3)
-    ```
     """
     func = "analyze_theil_decomposition"
     df = ensure_dataframe(df)

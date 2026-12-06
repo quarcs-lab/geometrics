@@ -527,33 +527,6 @@ def analyze_spatial_model(
         For an unknown ``model`` / ``method``, the unsupported ``durbin_error`` +
         ``gm`` combination, an unknown ``period``, or too few / degenerate
         observations.
-
-    Examples
-    --------
-    A spatial lag model on a small constructed lattice:
-
-    ```python
-    import geopandas as gpd
-    import numpy as np
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.spatial_models import analyze_spatial_model
-    from geometrics.weights import make_weights
-
-    cells = [box(i % 4, i // 4, i % 4 + 1, i // 4 + 1) for i in range(16)]
-    gdf = gpd.GeoDataFrame(
-        {"id": [f"r{i}" for i in range(16)]}, geometry=cells, crs="EPSG:4326"
-    )
-    rng = np.random.default_rng(0)
-    df = pd.DataFrame({"id": gdf["id"], "x": rng.normal(size=16)})
-    df["y"] = 2.0 * df["x"] + rng.normal(scale=0.1, size=16)
-    res = analyze_spatial_model(
-        df, "y", ["x"], gdf=gdf, w=make_weights(gdf), model="lag",
-        entity="id", n_draws=200,
-    )
-    print(res.model, res.n_obs, res.impacts.shape)
-    ```
     """
     func = "analyze_spatial_model"
     df = ensure_dataframe(df)
@@ -841,30 +814,6 @@ def analyze_spatial_diagnostics(
     ValueError
         If ``alpha`` is not in (0, 1), the period is unknown, or the aligned
         cross-section is too small or degenerate.
-
-    Examples
-    --------
-    Diagnostics on a small constructed lattice:
-
-    ```python
-    import geopandas as gpd
-    import numpy as np
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.spatial_models import analyze_spatial_diagnostics
-    from geometrics.weights import make_weights
-
-    cells = [box(i % 4, i // 4, i % 4 + 1, i // 4 + 1) for i in range(16)]
-    gdf = gpd.GeoDataFrame(
-        {"id": [f"r{i}" for i in range(16)]}, geometry=cells, crs="EPSG:4326"
-    )
-    rng = np.random.default_rng(0)
-    df = pd.DataFrame({"id": gdf["id"], "x": rng.normal(size=16)})
-    df["y"] = 2.0 * df["x"] + rng.normal(scale=0.1, size=16)
-    res = analyze_spatial_diagnostics(df, "y", ["x"], gdf=gdf, w=make_weights(gdf), entity="id")
-    print(res.recommendation)
-    ```
     """
     from scipy import stats as scipy_stats
     from spreg import diagnostics_sp
@@ -1191,36 +1140,6 @@ def analyze_spatial_model_by_weights(
     ValueError
         For a model without impacts (``ols`` / ``error``), an empty ``weights``
         mapping, an unknown ``baseline`` or ``focal``, or degenerate data.
-
-    Examples
-    --------
-    Compare queen contiguity against 4-nearest-neighbor weights:
-
-    ```python
-    import geopandas as gpd
-    import numpy as np
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.spatial_models import analyze_spatial_model_by_weights
-    from geometrics.weights import make_weights
-
-    cells = [box(i % 4, i // 4, i % 4 + 1, i // 4 + 1) for i in range(16)]
-    gdf = gpd.GeoDataFrame(
-        {"id": [f"r{i}" for i in range(16)]}, geometry=cells, crs="EPSG:4326"
-    )
-    rng = np.random.default_rng(0)
-    df = pd.DataFrame({"id": gdf["id"], "x": rng.normal(size=16)})
-    df["y"] = 2.0 * df["x"] + rng.normal(scale=0.1, size=16)
-    res = analyze_spatial_model_by_weights(
-        df, "y", ["x"], gdf=gdf, model="lag", entity="id", n_draws=200,
-        weights={
-            "queen": make_weights(gdf, method="queen"),
-            "knn4": make_weights(gdf, method="knn", k=4),
-        },
-    )
-    print(res.baseline, list(res.df["weights"]))
-    ```
     """
     func = "analyze_spatial_model_by_weights"
     df = ensure_dataframe(df)

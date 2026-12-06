@@ -99,15 +99,6 @@ def learn_spatial_spillovers(
     SandboxResult
         ``df`` (direct/indirect/total, estimated vs true), ``fig``, ``summary``,
         ``topic`` and the simulated cross-section in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_spatial_spillovers(rho=0.7)
-    res.df
-    ```
     """
     from geometrics.spatial_models import analyze_spatial_model
 
@@ -240,15 +231,6 @@ def learn_omitted_spatial_lag(
     SandboxResult
         ``df`` (OLS vs SAR vs true coefficient), ``fig``, ``summary``, ``topic`` and
         the simulated cross-section in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_omitted_spatial_lag(rho=0.7)
-    print(res.summary["ols_coef"], res.summary["sar_beta"])
-    ```
     """
     from geometrics.spatial_models import analyze_spatial_model
 

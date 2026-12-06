@@ -419,33 +419,6 @@ def analyze_gwr(
     ValueError
         If roles cannot be resolved, arguments are invalid, or too few complete
         observations remain after alignment.
-
-    Examples
-    --------
-    A 3x3 lattice with an explicit bandwidth (skipping the search):
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.gwr import analyze_gwr
-
-    gdf = gpd.GeoDataFrame(
-        {"cell": [f"c{i}" for i in range(9)]},
-        geometry=[box(78 + i % 3, 20 + i // 3, 79 + i % 3, 21 + i // 3) for i in range(9)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame(
-        {
-            "cell": [f"c{i}" for i in range(9)],
-            "x1": [0.1, 0.9, 0.4, 0.7, 0.2, 0.8, 0.5, 0.3, 0.6],
-            "y": [0.2, 1.4, 0.8, 1.5, 0.6, 2.0, 1.4, 1.0, 1.9],
-        }
-    )
-    res = analyze_gwr(df, "y", ["x1"], gdf=gdf, entity="cell", bw=8, tiles=None)
-    print(res.bw, sorted(res.figs))
-    ```
     """
     (
         cross,
@@ -734,33 +707,6 @@ def analyze_mgwr(
     ValueError
         If roles cannot be resolved, arguments are invalid, or too few complete
         observations remain after alignment.
-
-    Examples
-    --------
-    A 3x3 lattice cross-section (bandwidths selected by backfitting):
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.gwr import analyze_mgwr
-
-    gdf = gpd.GeoDataFrame(
-        {"cell": [f"c{i}" for i in range(9)]},
-        geometry=[box(78 + i % 3, 20 + i // 3, 79 + i % 3, 21 + i // 3) for i in range(9)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame(
-        {
-            "cell": [f"c{i}" for i in range(9)],
-            "x1": [0.1, 0.9, 0.4, 0.7, 0.2, 0.8, 0.5, 0.3, 0.6],
-            "y": [0.2, 1.4, 0.8, 1.5, 0.6, 2.0, 1.4, 1.0, 1.9],
-        }
-    )
-    res = analyze_mgwr(df, "y", ["x1"], gdf=gdf, entity="cell", tiles=None)
-    print(sorted(res.bw))
-    ```
     """
     (
         cross,

@@ -134,25 +134,6 @@ def read_gdf(
     ValueError
         If the format is unsupported, no CRS is declared and ``crs`` is ``None``, the
         entity cannot be resolved, ids are duplicated, or geometries are empty/missing.
-
-    Examples
-    --------
-    Validate an in-memory GeoDataFrame (the entity id is auto-resolved):
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._geo import read_gdf
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["A", "B"]},
-        geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
-        crs="EPSG:4326",
-    )
-    validated = read_gdf(gdf)
-    validated.attrs["geometrics_geo"]["entity"]
-    ```
     """
     if isinstance(source, gpd.GeoDataFrame):
         gdf = source.copy()
@@ -243,22 +224,6 @@ def resolve_gdf_entity(gdf: gpd.GeoDataFrame, entity: str | None = None) -> str:
         If an explicit ``entity`` is not a column of ``gdf``.
     ValueError
         If no entity can be resolved.
-
-    Examples
-    --------
-    Resolution falls back to the sole non-geometry column:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import Point
-
-    from geometrics._geo import resolve_gdf_entity
-
-    gdf = gpd.GeoDataFrame(
-        {"unit": ["a", "b"]}, geometry=[Point(0, 0), Point(1, 1)], crs="EPSG:4326"
-    )
-    resolve_gdf_entity(gdf)
-    ```
     """
     gdf = ensure_geodataframe(gdf)
     if entity is not None:
@@ -300,22 +265,6 @@ def ensure_metric_crs(
     -------
     geopandas.GeoDataFrame
         A projected copy (or ``gdf`` itself when ``crs`` is ``None``).
-
-    Examples
-    --------
-    Project a geographic lattice to its estimated UTM zone:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._geo import ensure_metric_crs
-
-    gdf = gpd.GeoDataFrame(
-        {"unit": ["a"]}, geometry=[box(78, 20, 78.1, 20.1)], crs="EPSG:4326"
-    )
-    ensure_metric_crs(gdf).crs.is_projected
-    ```
     """
     global _UTM_WARNED
     if crs is None:

@@ -259,26 +259,6 @@ def growth_cross_section(
     ValueError
         If the window is empty or inverted, no unit spans it, or ``var`` has
         non-positive endpoint values (the log is undefined).
-
-    Examples
-    --------
-    Two units over a 10-period window; the low-income unit grows faster:
-
-    ```python
-    import pandas as pd
-
-    from geometrics.convergence import growth_cross_section
-
-    df = pd.DataFrame(
-        {
-            "region": ["A", "A", "B", "B"],
-            "year": [2000, 2010, 2000, 2010],
-            "gdppc": [1000.0, 2000.0, 4000.0, 5000.0],
-        }
-    )
-    cs = growth_cross_section(df, "gdppc", entity="region", time="year")
-    cs[["region", "initial", "final", "growth"]]
-    ```
     """
     df = ensure_dataframe(df)
     controls = _as_list(controls)
@@ -718,32 +698,6 @@ def analyze_beta_convergence(
         For an unknown ``model`` / ``vcov``, a spatial model without ``gdf``, an
         empty or inverted window, non-positive values of ``var``, too few units, or a
         zero-variance initial level.
-
-    Examples
-    --------
-    Unconditional convergence across 12 regions over one decade (β < 0 by
-    construction — low-income regions grow faster):
-
-    ```python
-    import numpy as np
-    import pandas as pd
-
-    from geometrics.convergence import analyze_beta_convergence
-
-    ids = [f"r{i}" for i in range(12)]
-    y0 = np.linspace(1000.0, 12000.0, 12)
-    growth = 0.05 - 0.02 * np.log(y0) / np.log(y0).mean()  # poorer -> faster
-    df = pd.concat(
-        [
-            pd.DataFrame({"region": ids, "year": 2000, "gdppc": y0}),
-            pd.DataFrame(
-                {"region": ids, "year": 2010, "gdppc": y0 * np.exp(10 * growth)}
-            ),
-        ]
-    )
-    res = analyze_beta_convergence(df, "gdppc", entity="region", time="year")
-    round(res.beta_total, 4), res.model
-    ```
     """
     df = ensure_dataframe(df)
     controls = _as_list(controls)
@@ -1434,36 +1388,6 @@ def analyze_sigma_convergence(
     the Gini index is the relative mean absolute difference over twice the mean; the
     coefficient of variation is the standard deviation over the mean. See Barro &
     Sala-i-Martin, *Economic Growth*, ch. 11.
-
-    Examples
-    --------
-    Dispersion shrinks by construction (each unit moves halfway to the mean):
-
-    ```python
-    import numpy as np
-    import pandas as pd
-
-    from geometrics.convergence import analyze_sigma_convergence
-
-    ids = [f"r{i}" for i in range(8)]
-    y0 = np.linspace(1000.0, 8000.0, 8)
-    frames = [
-        pd.DataFrame(
-            {
-                "region": ids,
-                "year": 2000 + t,
-                "gdppc": np.exp(
-                    np.log(y0).mean() + (np.log(y0) - np.log(y0).mean()) * 0.8**t
-                ),
-            }
-        )
-        for t in range(5)
-    ]
-    res = analyze_sigma_convergence(
-        pd.concat(frames), "gdppc", entity="region", time="year"
-    )
-    res.std_slope < 0
-    ```
     """
     df = ensure_dataframe(df)
     entity, time = resolve_panel(

@@ -186,27 +186,6 @@ def explore_distribution_over_time(
     ValueError
         If no ``time`` id resolves, ``kind`` is unknown, a requested period is
         absent, or a period has fewer than 2 distinct values.
-
-    Examples
-    --------
-    Ridgeline of a small two-period panel:
-
-    ```python
-    import pandas as pd
-
-    from geometrics.spacetime import explore_distribution_over_time
-
-    df = pd.DataFrame(
-        {
-            "region": list("abcdefgh") * 2,
-            "year": [2000] * 8 + [2010] * 8,
-            "gdppc": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
-            + [2.0, 2.5, 3.5, 4.5, 5.0, 6.5, 7.0, 7.5],
-        }
-    )
-    res = explore_distribution_over_time(df, "gdppc", entity="region", time="year")
-    len(res.fig.data)
-    ```
     """
     df = ensure_dataframe(df)
     _, time = resolve_panel(df, entity, time, require_time=True)
@@ -512,26 +491,6 @@ def explore_spacetime_heatmap(
     ValueError
         If the panel ids do not resolve, ``sort_by`` is unknown, a geographic sort
         is requested without a ``gdf``, or no complete observations remain.
-
-    Examples
-    --------
-    Heatmap of a small two-period panel:
-
-    ```python
-    import pandas as pd
-
-    from geometrics.spacetime import explore_spacetime_heatmap
-
-    df = pd.DataFrame(
-        {
-            "region": ["a", "b", "a", "b"],
-            "year": [2000, 2000, 2010, 2010],
-            "gdppc": [1.0, 2.0, 1.5, 2.5],
-        }
-    )
-    res = explore_spacetime_heatmap(df, "gdppc", entity="region", time="year")
-    res.df.shape
-    ```
     """
     df = ensure_dataframe(df)
     if gdf is not None:

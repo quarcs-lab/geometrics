@@ -852,28 +852,6 @@ def analyze_convergence_clubs(
     and recurses on the residual; adjacent clubs are then merged when they jointly
     converge. This is a faithful port of the Stata ``psecta`` package (Du 2017); see
     Phillips & Sul (2007, 2009) and Schnurbus et al. (2016).
-
-    Examples
-    --------
-    Two planted clubs (units converge within their group, not across groups):
-
-    ```python
-    import numpy as np
-    import pandas as pd
-
-    from geometrics.clubs import analyze_convergence_clubs
-
-    rng = np.random.default_rng(0)
-    rows = []
-    for k, mu in enumerate((10.0, 8.5), start=1):
-        for j in range(10):
-            dev = rng.uniform(-0.4, 0.4)
-            for t in range(1, 31):
-                rows.append((f"c{k}u{j}", t, mu + dev * 0.9 ** (t - 1)))
-    df = pd.DataFrame(rows, columns=["unit", "year", "log_y"])
-    res = analyze_convergence_clubs(df, "log_y", entity="unit", time="year")
-    res.n_clubs, res.converged
-    ```
     """
     df = ensure_dataframe(df)
     entity, time = resolve_panel(

@@ -277,18 +277,6 @@ def set_palette(mode: str) -> None:
     ------
     ValueError
         If ``mode`` is not a known palette.
-
-    Examples
-    --------
-    Switch to the colorblind-safe palette, then restore the default:
-
-    ```python
-    import geometrics as gm
-
-    gm.set_palette("colorblind")  # every later figure uses the Okabe-Ito palette
-    print(gm.get_palette())
-    gm.set_palette("default")  # restore the Tableau 10 default
-    ```
     """
     global _ACTIVE_PALETTE
     if mode not in _QUALITATIVE:

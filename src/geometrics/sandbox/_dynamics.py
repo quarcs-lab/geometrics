@@ -83,15 +83,6 @@ def learn_markov_chains(
     SandboxResult
         ``df`` (one row per matrix cell, planted vs estimated), ``fig``, ``summary``,
         ``topic`` and the simulated panel in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_markov_chains(n_units=200)
-    print(res.summary["max_abs_error"])
-    ```
     """
     from geometrics.distribution_dynamics import (
         _import_giddy,
@@ -221,15 +212,6 @@ def learn_spatial_markov(
     SandboxResult
         ``df`` (upward/stay/downward probabilities of the middle state by neighbor
         class), ``fig``, ``summary``, ``topic`` and the simulated panel in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_spatial_markov(contextual=0.25)
-    print(res.summary["lr_p"], res.summary["contextual_gap_est"])
-    ```
     """
     from geometrics.distribution_dynamics import _import_giddy, analyze_spatial_markov
 

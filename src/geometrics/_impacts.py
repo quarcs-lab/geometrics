@@ -84,18 +84,6 @@ def full_rank_lag_mask(x: np.ndarray, w_dense: np.ndarray) -> list[bool]:
     -------
     list of bool
         ``k`` flags, ``True`` where the column's spatial lag can enter the design.
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> rng = np.random.default_rng(0)
-    >>> w = np.eye(6)[list(range(1, 6)) + [0]]  # directed ring, row-standardized
-    >>> x = rng.normal(size=(6, 2))
-    >>> full_rank_lag_mask(x, w)
-    [True, True]
-    >>> dup = np.column_stack([x[:, 0], x[:, 0]])  # duplicated column
-    >>> full_rank_lag_mask(dup, w)
-    [True, False]
     """
     x = np.asarray(x, dtype=float)
     w_dense = np.asarray(w_dense, dtype=float)
@@ -191,17 +179,6 @@ def adi(
     -------
     float
         The average direct-impact multiplier.
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> w = np.eye(4)[[1, 2, 3, 0]]  # directed ring, row-standardized
-    >>> eig = np.linalg.eigvals(w)
-    >>> adi("simple", 0.5, eig, 4)
-    1.0
-    >>> expected = np.diag(np.linalg.inv(np.eye(4) - 0.5 * w)).mean()
-    >>> bool(np.isclose(adi("full", 0.5, eig, 4), expected))
-    True
     """
     return float(_adi_array(method, np.array([rho]), eigenvalues, int(n), w_dense)[0])
 
@@ -239,22 +216,6 @@ def locate_terms(model: Any, names: list[str]) -> dict[str, Any]:
         If any of ``names`` is not found in ``model.name_x``.
     ValueError
         If ``model.vm`` does not cover every row of ``model.betas``.
-
-    Examples
-    --------
-    >>> import contextlib, io
-    >>> import numpy as np, spreg
-    >>> from libpysal.weights import lat2W
-    >>> w = lat2W(4, 4, rook=True)
-    >>> w.transform = "r"
-    >>> rng = np.random.default_rng(0)
-    >>> x = rng.normal(size=(16, 2))
-    >>> y = (x @ [1.0, -0.5] + rng.normal(size=16)).reshape(-1, 1)
-    >>> with contextlib.redirect_stdout(io.StringIO()):
-    ...     m = spreg.ML_Lag(y=y, x=x, w=w, slx_lags=1, name_x=["a", "b"], name_y="y")
-    >>> loc = locate_terms(m, ["a", "b"])
-    >>> loc["x"], loc["wx"], loc["rho"]
-    ({'a': 1, 'b': 2}, {'a': 3, 'b': 4}, 5)
     """
     name_x = [str(nm) for nm in model.name_x]
     betas = np.asarray(model.betas).flatten()
@@ -440,22 +401,6 @@ def mc_impacts(
     pandas.DataFrame
         One row per regressor with columns ``term``, ``direct``, ``se_direct``,
         ``indirect``, ``se_indirect``, ``total``, ``se_total``.
-
-    Examples
-    --------
-    >>> import contextlib, io
-    >>> import numpy as np, spreg
-    >>> from libpysal.weights import lat2W
-    >>> w = lat2W(4, 4, rook=True)
-    >>> w.transform = "r"
-    >>> rng = np.random.default_rng(0)
-    >>> x = rng.normal(size=(16, 2))
-    >>> y = (x @ [1.0, -0.5] + rng.normal(size=16)).reshape(-1, 1)
-    >>> with contextlib.redirect_stdout(io.StringIO()):
-    ...     m = spreg.ML_Lag(y=y, x=x, w=w, slx_lags=1, name_x=["a", "b"], name_y="y")
-    >>> out = mc_impacts(m, w.full()[0], ["a", "b"], has_slx=True, n_draws=500, seed=1)
-    >>> list(out.columns)
-    ['term', 'direct', 'se_direct', 'indirect', 'se_indirect', 'total', 'se_total']
     """
     w_dense = np.asarray(w_dense, dtype=float)
     if w_dense.ndim != 2 or w_dense.shape[0] != w_dense.shape[1]:
@@ -603,22 +548,6 @@ def analytic_slx_impacts(
     pandas.DataFrame
         One row per regressor with columns ``term``, ``direct``, ``se_direct``,
         ``indirect``, ``se_indirect``, ``total``, ``se_total``.
-
-    Examples
-    --------
-    >>> import contextlib, io
-    >>> import numpy as np, spreg
-    >>> from libpysal.weights import lat2W
-    >>> w = lat2W(4, 4, rook=True)
-    >>> w.transform = "r"
-    >>> rng = np.random.default_rng(0)
-    >>> x = rng.normal(size=(16, 2))
-    >>> y = (x @ [1.0, -0.5] + rng.normal(size=16)).reshape(-1, 1)
-    >>> with contextlib.redirect_stdout(io.StringIO()):
-    ...     m = spreg.OLS(y=y, x=x, w=w, slx_lags=1, name_x=["a", "b"], name_y="y")
-    >>> out = analytic_slx_impacts(m, ["a", "b"])
-    >>> list(out["term"])
-    ['a', 'b']
     """
     names = list(x_names)
     terms = locate_terms(model, names)
@@ -674,15 +603,6 @@ def stars(est: float, se: float) -> str:
     -------
     str
         ``''``, ``'*'``, ``'**'`` or ``'***'``.
-
-    Examples
-    --------
-    >>> stars(2.0, 1.0)
-    '**'
-    >>> stars(1.0, 1.0)
-    ''
-    >>> stars(1.0, 0.0)
-    ''
     """
     if se <= 0 or not np.isfinite(se):
         return ""

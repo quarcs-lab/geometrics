@@ -79,17 +79,6 @@ def learn_spatial_autocorrelation(
     SandboxResult
         ``df`` (one row per ρ and simulation), ``fig``, ``summary``, ``topic`` and the
         focal simulated field in ``data``.
-
-    Examples
-    --------
-    The knob variation is the lesson — compare no dependence with strong dependence:
-
-    ```python
-    import geometrics as gm
-
-    gm.learn_spatial_autocorrelation(rho=0.0).fig
-    gm.learn_spatial_autocorrelation(rho=0.8).fig
-    ```
     """
     from esda.moran import Moran
     from plotly.subplots import make_subplots
@@ -246,15 +235,6 @@ def learn_spatial_weights(
     SandboxResult
         ``df`` (one row per weights choice), ``fig``, ``summary``, ``topic`` and the
         simulated field in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_spatial_weights(rho=0.6, k=8)
-    res.df
-    ```
     """
     from esda.moran import Moran
 
@@ -381,15 +361,6 @@ def learn_lisa_clusters(
     SandboxResult
         ``df`` (one row per cell with planted and detected labels), ``fig``,
         ``summary``, ``topic`` and the raw field in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_lisa_clusters(shift=2.0)
-    print(res.summary["sensitivity_hot"], res.summary["false_positive_rate"])
-    ```
     """
     from esda.moran import Moran_Local
 

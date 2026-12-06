@@ -309,27 +309,6 @@ def build_data_dict(
     pandas.DataFrame
         A dictionary frame with columns ``var_name``, ``var_def``, ``label``, ``type``,
         ``role`` and ``can_be_na`` (one row per column of ``df``, in column order).
-
-    Examples
-    --------
-    Build a dictionary for any frame, then attach labels + declare the panel in one step:
-
-    ```python
-    import pandas as pd
-
-    import geometrics as gm
-
-    df = pd.DataFrame(
-        {
-            "region": ["A", "A", "B", "B"],
-            "year": [2000, 2001, 2000, 2001],
-            "gdp_pc": [1.0, 1.1, 2.0, 2.1],
-        }
-    )
-    ddict = gm.build_data_dict(df)
-    df = gm.set_labels(df, ddict, set_panel=True)
-    ddict.head()
-    ```
     """
     df = ensure_dataframe(df)
     cols = list(df.columns)

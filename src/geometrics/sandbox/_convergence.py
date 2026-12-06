@@ -64,15 +64,6 @@ def learn_beta_convergence(
     SandboxResult
         ``df`` (β / speed / half-life, estimated vs true), ``fig``, ``summary``,
         ``topic`` and the simulated panel in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_beta_convergence(convergence_rate=0.03)
-    print(res.summary["est_beta"], res.summary["true_beta"])
-    ```
     """
     from geometrics.convergence import analyze_beta_convergence
 
@@ -193,15 +184,6 @@ def learn_sigma_convergence(
     SandboxResult
         ``df`` (trend slope per measure vs the planted ``ln ρ``), ``fig``,
         ``summary``, ``topic`` and the simulated panel in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_sigma_convergence(rho=0.9)
-    print(res.summary["std_slope"], res.summary["true_slope"])
-    ```
     """
     from geometrics.convergence import analyze_sigma_convergence
 
@@ -330,15 +312,6 @@ def learn_convergence_clubs(
         ``df`` (unit, planted club, detected club), ``fig`` (the within-club
         transition paths from the real estimator), ``summary``, ``topic`` and the
         simulated panel in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_convergence_clubs(levels=(10.0, 9.2, 8.5))
-    print(res.summary["detected_clubs"], res.summary["accuracy"])
-    ```
     """
     from geometrics.clubs import analyze_convergence_clubs
 

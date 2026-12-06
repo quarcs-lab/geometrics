@@ -638,32 +638,6 @@ def analyze_spatial_panel_model(
     with a ``GeometricsWarning``. Units with a missing period or value are then dropped
     to balance the panel, and ``w`` is restricted to the remaining units and
     re-standardized. Every such step is recorded in ``notes``.
-
-    Examples
-    --------
-    A two-way fixed-effects SDM on a small simulated lattice panel:
-
-    ```python
-    import numpy as np
-    import pandas as pd
-    from libpysal.weights import lat2W
-
-    from geometrics.spatial_panel import analyze_spatial_panel_model
-
-    w = lat2W(5, 5)
-    w.transform = "r"
-    rng = np.random.default_rng(0)
-    rows = []
-    for t in range(8):
-        x = rng.normal(size=25)
-        y = np.linalg.solve(np.eye(25) - 0.4 * w.full()[0], x + rng.normal(size=25))
-        rows += [{"id": i, "t": t, "x": x[i], "y": y[i]} for i in range(25)]
-    panel = pd.DataFrame(rows)
-    res = analyze_spatial_panel_model(
-        panel, "y", ["x"], w=w, entity="id", time="t", vceeffects="dm"
-    )
-    print(round(res.rho, 2), res.impacts.shape)
-    ```
     """
     func = "analyze_spatial_panel_model"
     df = ensure_dataframe(df)
