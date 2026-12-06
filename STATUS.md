@@ -61,7 +61,7 @@ site-wide link audit now comes back fully clean.
 
 - **Tests** — `make test` green (469 passed: known-answer, result-surface, sandbox
   recovery, package-import laziness guards, and 17 offline AppTest smoke tests);
-  `-m network` green (real-data roundtrips incl. Table-1 paper parity).
+  `-m network` green (real-data roundtrips incl. paper parity: Fig. 2, Tables 2-4 and σ).
 - **Lint / types** — `ruff check`, `ruff format --check`, and `mypy src` clean.
 - **Docs** — `make docs` renders the full site with every example executing; the
   module notebooks and `llms.txt` are drift-checked in CI and fresh.

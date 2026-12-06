@@ -76,7 +76,11 @@ Users provide:
   follows `w.id_order`, works without a gdf, and balances the panel by dropping gapped
   units with a warning. Never hand-align.
 - spreg impacts are computed in-package from `betas` + `vm` (term lookup by `name_x`
-  labels), never scraped from printed summaries. Spatial panel impacts
+  labels), never scraped from printed summaries. SDM impacts use the exact LeSage-Pace
+  split everywhere (`analyze_spatial_model(_by_weights)` default
+  `impact_method="exact"`; `"legacy"` is the pre-0.2.4 adi·b direct effect).
+- σ-convergence: the SD is on logs, the Gini/CV on levels; `method="trend"` (default,
+  3+ periods) or `"endpoints"` (first vs last period). Spatial panel impacts
   (`_panel_impacts`) likewise come from the engine's estimates + VCV, looked up by
   `(equation, term)` label, never by position.
 
@@ -134,7 +138,12 @@ Users provide:
   download), `dynamics` (giddy extra), `slow`.
 - Known-answer style: synthetic lattice DGPs with planted parameters (SAR field, planted
   β-convergence, planted Markov chain); result-surface tests (frozen, fig traces,
-  interpret() has no causal words); paper-parity tests against the India Table 1.
+  interpret() has no causal words); paper-parity tests (`-m network`) against the
+  India paper (Mendez, Kabiraj & Li 2026, accepted-manuscript numbering): its Fig. 2,
+  Tables 2-3 (Models 1-4, OLS vs SDM), Table 4 (seven weights) and the σ endpoints
+  (SD of log NTL per capita 1.09 -> 0.95). The paper's per-capita series is
+  `load_india()["ntl_pc"]` (1996 and 2010 only); its weights are
+  `make_weights(gdf, method="knn", k=6, crs=None)` (distance bands in EPSG:7755).
 - `analyze_spatial_panel_model` is pinned to genuine Stata `xsmle` 1.4.5 output in
   `tests/fixtures/xsmle`, including the paper's section 4.1 simulated data and its
   printed tables (regenerate with the do-files there, then
