@@ -4,6 +4,14 @@
 # waits for the container to rebuild — the "slow first load". A light periodic request
 # resets the inactivity timer, so the apps stay warm and open instantly.
 #
+# The ping asks the app itself, at /~/+/_stcore/health (Streamlit answers "ok"): the bare
+# /_stcore/health is Community Cloud's wrapper page, which never reaches the app. The
+# wrapper first redirects through a login check that sets a cookie, so curl keeps a
+# cookie jar; without one it loops until it gives up (it reported "HTTP 303000").
+# A request keeps an awake app awake but cannot wake a sleeping one: that takes a visit
+# and a click on its wake button. Whether Community Cloud counts these requests as
+# traffic is not documented; if the apps still fall asleep, this cannot keep them awake.
+#
 # Notes / caveats:
 #   * GitHub disables scheduled workflows after ~60 days with no repo activity, and may
 #     delay `schedule` runs under load — a run every ~10 min is best-effort, not exact.
@@ -30,12 +38,13 @@ jobs:
       matrix:
         app: [explore, analyze, learn]
     steps:
-      - name: Ping health endpoint
+      - name: Ping the app's health endpoint
         run: |
-          url="https://geometrics-${{ matrix.app }}.streamlit.app/_stcore/health"
-          code=$(curl -sS -L --max-time 60 -o /dev/null -w '%{http_code}' "$url" || echo "000")
-          echo "geometrics-${{ matrix.app }} -> HTTP $code"
-          # Best-effort: a transient non-200 (or a wake in progress) must not fail the job.
-          if [ "$code" != "200" ]; then
-            echo "::warning::geometrics-${{ matrix.app }} returned $code (transient wake or outage?)"
+          url="https://geometrics-${{ matrix.app }}.streamlit.app/~/+/_stcore/health"
+          jar=$(mktemp)
+          body=$(curl -sS -L --max-time 60 -c "$jar" -b "$jar" "$url" || true)
+          echo "geometrics-${{ matrix.app }} -> ${body:-no answer}"
+          # Best-effort: an app that is asleep or rebuilding must not fail the job.
+          if [ "$body" != "ok" ]; then
+            echo "::warning::geometrics-${{ matrix.app }} did not answer ok: asleep or rebuilding? A request cannot wake it; open the app and click its wake button."
           fi
