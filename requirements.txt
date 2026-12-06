@@ -10,4 +10,4 @@
 #
 # Note: this file is only for the hosted Streamlit apps and plain `pip install -r`.
 # Local development uses uv (pyproject.toml + uv.lock), not this file.
-geometrics[streamlit,dynamics]==0.2.2
+geometrics[streamlit,dynamics]==0.2.3
