@@ -151,11 +151,11 @@ The version lives in THREE files: `pyproject.toml`, `src/geometrics/__init__.py`
 (`__version__`) and `CITATION.cff` (with `date-released`). Run `uv lock` after
 bumping so the lockfile records it too. Keep them in sync.
 
-After the release reaches PyPI, pin `requirements.txt` to it
-(`geometrics[streamlit,dynamics]==X.Y.Z`), commit to main, and reboot the three hosted
-apps (Manage app -> Reboot, as the owner): Community Cloud installs only when it builds
-an app, and an awake app does not rebuild when the file changes. Never pin a version
-before it is on PyPI (the build fails); a test keeps the pin at or below `__version__`.
+The hosted Streamlit apps do not install from PyPI: Community Cloud prefers `uv.lock` to
+`requirements.txt` and builds the repository's `main` with a plain `uv sync` (default
+groups `dev` + `apps`, no extras; the `apps` group supplies streamlit and giddy). It
+builds only on deploy, reboot or wake, so after merging app-visible changes to main,
+reboot the three apps (Manage app -> ⋮ -> Reboot app, as the owner).
 
 ## Case-study data
 

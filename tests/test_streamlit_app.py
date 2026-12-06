@@ -278,21 +278,19 @@ def _flag_pairs(flags: list[str]) -> dict[str, str]:
     return dict(zip(flags[::2], flags[1::2], strict=True))
 
 
-def test_hosted_apps_pin_a_release_no_newer_than_the_package():
-    """requirements.txt pins geometrics, so a new release rebuilds the hosted apps."""
-    import re
+def test_a_plain_uv_sync_installs_what_the_hosted_apps_need():
+    """Community Cloud runs `uv sync` with no flags: default groups, no extras."""
+    import tomllib
     from pathlib import Path
 
-    import geometrics as gm
-
-    text = (Path(__file__).resolve().parents[1] / "requirements.txt").read_text()
-    pins = re.findall(r"^geometrics\[[^\]]*\]==(\d+\.\d+\.\d+)\s*$", text, re.M)
-    assert len(pins) == 1, "requirements.txt must pin one geometrics release (==X.Y.Z)"
-
-    def _v(s: str) -> tuple[int, ...]:
-        return tuple(int(p) for p in s.split(".")[:3])
-
-    assert _v(pins[0]) <= _v(gm.__version__)
+    project = tomllib.loads(
+        (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text()
+    )
+    assert "apps" in project["tool"]["uv"]["default-groups"]
+    apps = {r.split(">")[0].split("[")[0] for r in project["dependency-groups"]["apps"]}
+    extras = project["project"]["optional-dependencies"]
+    needed = {r.split(">")[0] for r in extras["streamlit"] + extras["dynamics"]}
+    assert needed <= apps
 
 
 def test_config_toml_and_launcher_flags_share_one_palette():

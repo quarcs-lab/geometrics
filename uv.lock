@@ -964,6 +964,10 @@ streamlit = [
 ]
 
 [package.dev-dependencies]
+apps = [
+    { name = "giddy" },
+    { name = "streamlit" },
+]
 dev = [
     { name = "hypothesis" },
     { name = "mypy" },
@@ -1005,6 +1009,10 @@ requires-dist = [
 provides-extras = ["dynamics", "png", "streamlit", "all"]
 
 [package.metadata.requires-dev]
+apps = [
+    { name = "giddy", specifier = ">=2.3" },
+    { name = "streamlit", specifier = ">=1.40" },
+]
 dev = [
     { name = "hypothesis", specifier = ">=6" },
     { name = "mypy", specifier = ">=1.10" },

@@ -96,8 +96,18 @@ docs = [
     "jupyter",
     "nbformat>=5.9",
 ]
+# What the hosted Streamlit apps need beyond core: the `streamlit` and `dynamics` extras.
+# Community Cloud builds the apps from uv.lock with a plain `uv sync` (it prefers
+# uv.lock to requirements.txt), which installs default groups but no extras, so this
+# group is a default one (see [tool.uv]); without it the Markov pages stay hidden.
+apps = [
+    "streamlit>=1.40",
+    "giddy>=2.3",
+]
 
 [tool.uv]
+# `uv sync` with no flags (what Streamlit Community Cloud runs) installs these groups.
+default-groups = ["dev", "apps"]
 # giddy -> quantecon -> numba: without a floor the resolver escapes numba's numpy cap
 # by walking down to ancient sdist-only releases (numba 0.53 / llvmlite 0.36) that
 # cannot build on Python 3.11+. The global floor forces a wheel-bearing numba and lets

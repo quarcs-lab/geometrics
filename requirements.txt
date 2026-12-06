@@ -1,13 +1,11 @@
-# Dependencies for Streamlit Community Cloud, which installs from this file when it
-# deploys app_explore.py / app_analyze.py / app_learn.py / streamlit_app.py: the released
-# package with the Streamlit + dynamics extras (giddy, for the Markov pages).
+# Dependencies for a plain `pip install -r requirements.txt` of the three apps
+# (app_explore.py / app_analyze.py / app_learn.py): the released package with the
+# Streamlit and dynamics extras (giddy, for the Markov pages).
 #
-# The pin is the latest release. Community Cloud installs from this file when it builds
-# an app (first deploy, reboot, or waking from sleep); an app that stays awake keeps the
-# version it installed, even after this file changes. So after each release reaches PyPI,
-# bump the pin (not before: the build would fail) and reboot the three apps (Manage app
-# -> Reboot). tests/test_streamlit_app.py checks the pin never runs ahead of the package.
+# Streamlit Community Cloud does NOT read this file: it finds uv.lock first and builds
+# the project from the repository with `uv sync` (the [dependency-groups] "apps" group
+# supplies streamlit and giddy there). So the hosted apps run the main branch as of their
+# last build, not a PyPI release.
 #
-# Note: this file is only for the hosted Streamlit apps and plain `pip install -r`.
 # Local development uses uv (pyproject.toml + uv.lock), not this file.
-geometrics[streamlit,dynamics]==0.2.3
+geometrics[streamlit,dynamics]
