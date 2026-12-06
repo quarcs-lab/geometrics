@@ -334,6 +334,11 @@ def _restrict_weights(
     w_out.transform = transform
     meta = dict(getattr(w, "geometrics_meta", {}) or {})
     if meta:
+        spec = meta.get("spec")
+        if isinstance(spec, str) and spec.endswith(f", n={meta.get('n', w.n)}"):
+            # the spec ends with the unit count (make_weights' ", n=520"): restate it
+            spec = spec[: spec.rindex(", n=")] + f", n={w_out.n} of {w.n}"
+            meta["spec"] = spec
         meta["n"] = w_out.n
         w_out.geometrics_meta = meta
     note = (

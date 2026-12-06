@@ -307,11 +307,17 @@ def _inequality_fig(
                 secondary_y=secondary[name] if use_secondary else None,
             )
 
-    primary = [_MEASURE_LABELS.get(s, s) for s in series if not secondary[s]]
-    fig.update_yaxes(title_text=", ".join(primary), secondary_y=False)
+    def _axis_title(names: list[str]) -> str:
+        # one measure: its name; several: the legend names them (listing them all
+        # overflows the axis)
+        labels = [_MEASURE_LABELS.get(n, n) for n in names]
+        return labels[0] if len(labels) == 1 else "Inequality index"
+
+    primary = [s for s in series if not secondary[s]]
+    fig.update_yaxes(title_text=_axis_title(primary), secondary_y=False)
     if use_secondary:
-        second = [_MEASURE_LABELS.get(s, s) for s in series if secondary[s]]
-        fig.update_yaxes(title_text=", ".join(second), secondary_y=True)
+        second = [s for s in series if secondary[s]]
+        fig.update_yaxes(title_text=_axis_title(second), secondary_y=True)
     apply_default_layout(
         fig,
         title=title

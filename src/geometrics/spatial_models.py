@@ -96,6 +96,16 @@ _MODEL_LABELS = {
     "sdem": "spatial Durbin error (SDEM)",
 }
 
+
+def _model_title(model: str) -> str:
+    """``"Spatial Durbin (SDM)"``: the label with its first letter raised.
+
+    (``str.capitalize`` would lower the rest: "Spatial durbin (sdm)", "Ols".)
+    """
+    label = _MODEL_LABELS[model]
+    return label[:1].upper() + label[1:]
+
+
 #: Ordered diagnostic tests reported by :func:`analyze_spatial_diagnostics`.
 _DIAG_TESTS = (
     ("moran_residuals", "Moran's I (residuals)"),
@@ -405,7 +415,7 @@ def _coefficient_gt(
             "p": [_fmt(p, 4) for p in tidy["p"]],
         }
     )
-    header = title or f"{_MODEL_LABELS[model].capitalize()} model of {outcome_label}"
+    header = title or f"{_model_title(model)} model of {outcome_label}"
     return (
         style_gt(GT(disp, rowname_col="Term"))
         .tab_header(
@@ -1025,8 +1035,7 @@ def _robustness_fig(
         fig,
         title=title or f"Robustness of the {focal_label} impacts to the weights choice",
         subtitle=(
-            f"{_MODEL_LABELS[model].capitalize()} model | 95% CIs | "
-            f"baseline = {baseline} (dashed)"
+            f"{_model_title(model)} model | 95% CIs | baseline = {baseline} (dashed)"
         ),
         # Legend under the plot: the title is long and the three subplot titles
         # (Direct/Indirect/Total) occupy the top band, so a top legend would collide.
@@ -1079,7 +1088,7 @@ def _robustness_gt(
         style_gt(GT(disp, rowname_col="Weights"))
         .tab_header(
             title=f"Impacts of {focal_label} under alternative spatial weights",
-            subtitle=f"{_MODEL_LABELS[model].capitalize()} model, re-estimated per W",
+            subtitle=f"{_model_title(model)} model, re-estimated per W",
         )
         .tab_source_note(_STARS_NOTE)
     )

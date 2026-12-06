@@ -488,3 +488,15 @@ def test_default_model_is_sdm():
     params = inspect.signature(analyze_spatial_model).parameters
     assert params["model"].default == "sdm"
     assert params["seed"].default == 12345
+
+
+def test_model_titles_keep_acronyms_and_proper_names():
+    from geometrics.spatial_models import _MODELS, _model_title
+
+    assert _model_title("sdm") == "Spatial Durbin (SDM)"
+    assert _model_title("ols") == "OLS"
+    assert _model_title("slx") == "SLX"
+    for model in _MODELS:
+        title = _model_title(model)
+        assert title[0].isupper()
+        assert title[1:] == title[1:].replace("durbin", "Durbin")  # no lowered names
