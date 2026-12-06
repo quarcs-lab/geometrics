@@ -35,6 +35,7 @@ _SUBMODULES = {
     "interpret_distribution_over_time": "_spacetime",
     "interpret_spacetime_heatmap": "_spacetime",
     "interpret_beta_convergence": "_convergence",
+    "interpret_beta_comparison": "_convergence",
     "interpret_sigma_convergence": "_convergence",
     "interpret_convergence_clubs": "_convergence",
     "interpret_spatial_model": "_spatial_models",

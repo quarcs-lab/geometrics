@@ -10,6 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import pytest
 
+from geometrics._labels import set_labels
 from geometrics._types import BetaConvergenceResult, SigmaConvergenceResult
 from geometrics._validation import GeometricsWarning
 from geometrics.convergence import (
@@ -574,3 +575,375 @@ def test_beta_takes_w_and_no_longer_weights(sar_growth_panel, grid_gdf, grid_w):
             spatial=True,
             weights=grid_w,
         )
+
+
+# ---------------------------------------------------------------------------
+# σ-convergence: levels-based Gini / CV and the endpoints mode
+# ---------------------------------------------------------------------------
+
+
+def _independent_gini(values: np.ndarray) -> float:
+    """Gini as the mean absolute difference over twice the mean (all pairs)."""
+    v = np.asarray(values, dtype=float)
+    return float(np.abs(v[:, None] - v[None, :]).mean() / (2.0 * v.mean()))
+
+
+def test_sigma_gini_and_cv_are_measured_on_levels(convergence_panel):
+    res = analyze_sigma_convergence(
+        convergence_panel, "gdppc", entity="unit", time="year"
+    )
+    for _, row in res.df.iterrows():
+        level = convergence_panel.loc[
+            convergence_panel["year"] == row["year"], "gdppc"
+        ].to_numpy(dtype=float)
+        logs = np.log(level)
+        assert row["std"] == pytest.approx(np.std(logs, ddof=1), rel=1e-12)
+        assert row["mean"] == pytest.approx(np.mean(logs), rel=1e-12)
+        assert row["gini"] == pytest.approx(_independent_gini(level), rel=1e-10)
+        assert row["cv"] == pytest.approx(
+            np.std(level, ddof=1) / np.mean(level), rel=1e-12
+        )
+
+
+def test_sigma_levels_measures_are_defined_below_one():
+    # Values below 1 have negative logs: the Gini/CV of the levels stay defined.
+    rng = np.random.default_rng(3)
+    rows = []
+    for year in (2000, 2001, 2002):
+        for unit in range(30):
+            rows.append(
+                {"unit": unit, "year": year, "y": float(np.exp(-5 + rng.normal()))}
+            )
+    res = analyze_sigma_convergence(pd.DataFrame(rows), "y", entity="unit", time="year")
+    assert np.isfinite(res.df["gini"]).all()
+    assert np.isfinite(res.df["cv"]).all()
+    assert np.isfinite(res.gini_slope)
+    assert not res.notes
+
+
+def _two_period_panel(rho: float, horizon: int = 14, n: int = 40) -> pd.DataFrame:
+    """Two snapshots whose log deviations shrink by a planted factor ``rho``."""
+    rng = np.random.default_rng(11)
+    dev = rng.normal(0.0, 1.0, n)
+    rows = []
+    for year, scale in ((1996, 1.0), (1996 + horizon, rho)):
+        for unit, d in enumerate(dev):
+            rows.append(
+                {"unit": f"u{unit}", "year": year, "y": float(np.exp(3 + scale * d))}
+            )
+    return pd.DataFrame(rows)
+
+
+def test_sigma_endpoints_recovers_planted_ratio():
+    panel = _two_period_panel(rho=0.8)
+    res = analyze_sigma_convergence(
+        panel, "y", entity="unit", time="year", method="endpoints"
+    )
+    assert isinstance(res, SigmaConvergenceResult)
+    assert res.method == "endpoints"
+    assert (res.start, res.end) == (1996.0, 2010.0)
+    assert res.n_periods == 2
+    assert res.n_units == 40
+    # the SD of the logs scales exactly by the planted factor
+    assert res.std_end / res.std_start == pytest.approx(0.8, rel=1e-12)
+    assert res.std_change == pytest.approx(-0.2, abs=1e-12)
+    assert res.gini_change < 0 and res.cv_change < 0
+    assert list(res.summary["measure"]) == ["std", "gini", "cv"]
+    assert list(res.summary.columns) == [
+        "measure",
+        "start",
+        "end",
+        "change",
+        "converging",
+    ]
+    assert bool(res.summary["converging"].all())
+    assert len(res.df) == 2
+    # trend fields stay empty in the endpoints mode
+    assert math.isnan(res.std_slope) and res.models == []
+    assert type(res.gt).__name__ == "GT"
+    # two panels: distribution histograms + dumbbell
+    assert {t.type for t in res.fig.data} >= {"histogram", "scatter"}
+    assert sum(t.type == "histogram" for t in res.fig.data) == 2
+
+
+def test_sigma_endpoints_uses_first_and_last_period_of_window(convergence_panel):
+    res = analyze_sigma_convergence(
+        convergence_panel,
+        "gdppc",
+        entity="unit",
+        time="year",
+        method="endpoints",
+        start=2001,
+        end=2004,
+    )
+    assert (res.start, res.end) == (2001.0, 2004.0)
+    sd = convergence_panel.assign(lg=np.log(convergence_panel["gdppc"]))
+    sd = sd.groupby("year")["lg"].std(ddof=1)
+    assert res.std_start == pytest.approx(sd.loc[2001], rel=1e-12)
+    assert res.std_end == pytest.approx(sd.loc[2004], rel=1e-12)
+
+
+def test_sigma_endpoints_skips_missing_middle_periods():
+    # A series observed only at the endpoints (NaN in between), like India's ntl_pc.
+    panel = _two_period_panel(rho=0.9)
+    middle = panel[panel["year"] == 1996].assign(year=2003, y=np.nan)
+    res = analyze_sigma_convergence(
+        pd.concat([panel, middle], ignore_index=True),
+        "y",
+        entity="unit",
+        time="year",
+        method="endpoints",
+    )
+    assert res.std_change == pytest.approx(-0.1, abs=1e-12)
+
+
+def test_sigma_trend_with_two_periods_points_to_endpoints():
+    with pytest.raises(ValueError, match="method='endpoints'"):
+        analyze_sigma_convergence(
+            _two_period_panel(rho=0.8), "y", entity="unit", time="year"
+        )
+
+
+def test_sigma_endpoints_validation():
+    panel = _two_period_panel(rho=0.8)
+    with pytest.raises(ValueError, match="method must be one of"):
+        analyze_sigma_convergence(panel, "y", entity="unit", time="year", method="ends")
+    with pytest.raises(ValueError, match="not balanced"):
+        analyze_sigma_convergence(
+            panel.drop(panel.index[-1]),
+            "y",
+            entity="unit",
+            time="year",
+            method="endpoints",
+        )
+    one = panel[panel["year"] == 1996]
+    with pytest.raises(ValueError, match="two distinct periods"):
+        analyze_sigma_convergence(
+            one, "y", entity="unit", time="year", method="endpoints"
+        )
+
+
+def test_sigma_trend_records_method_and_window(convergence_panel):
+    res = analyze_sigma_convergence(
+        convergence_panel, "gdppc", entity="unit", time="year"
+    )
+    assert res.method == "trend"
+    assert (res.start, res.end) == (2000.0, 2005.0)
+    assert math.isnan(res.std_start) and math.isnan(res.std_change)
+
+
+def test_sigma_endpoints_interpret_is_association_only():
+    res = analyze_sigma_convergence(
+        _two_period_panel(rho=0.8), "y", entity="unit", time="year", method="endpoints"
+    )
+    text = res.interpret()
+    assert text.endswith(_ASSOC_NOTE)
+    assert "-20.0%" in text
+    assert "σ-convergence" in text
+    assert "causes" not in text and "effect of" not in text
+
+
+def test_sigma_endpoints_dark_theme_figure():
+    res = analyze_sigma_convergence(
+        _two_period_panel(rho=0.8),
+        "y",
+        entity="unit",
+        time="year",
+        method="endpoints",
+        theme="dark",
+    )
+    assert res.fig.layout.template.layout.paper_bgcolor not in (
+        None,
+        "white",
+        "#ffffff",
+    )
+
+
+# ---------------------------------------------------------------------------
+# analyze_beta_convergence: label=
+# ---------------------------------------------------------------------------
+
+
+def _labelled_panel(convergence_panel: pd.DataFrame) -> pd.DataFrame:
+    from geometrics._panel import set_panel
+
+    df = convergence_panel.assign(name="Name " + convergence_panel["unit"].astype(str))
+    return set_panel(df, entity="unit", time="year", entity_name="name")
+
+
+def _annotation_texts(fig: go.Figure) -> set[str]:
+    return {a.text for a in fig.layout.annotations if a.showarrow}
+
+
+def test_beta_label_by_id_and_by_name(convergence_panel):
+    df = _labelled_panel(convergence_panel)
+    ids = list(df["unit"].unique())
+    res = analyze_beta_convergence(df, "gdppc", label=[str(ids[0]), f"Name {ids[1]}"])
+    assert _annotation_texts(res.fig) == {f"Name {ids[0]}", f"Name {ids[1]}"}
+    assert not res.notes
+
+
+def test_beta_label_single_string_and_conditional_figure(convergence_panel):
+    df = _labelled_panel(convergence_panel)
+    df["ctrl"] = np.linspace(0.0, 1.0, len(df))
+    target = f"Name {df['unit'].iloc[0]}"
+    res = analyze_beta_convergence(df, "gdppc", "ctrl", label=target)
+    assert _annotation_texts(res.fig) == {target}
+    assert res.fig_conditional is not None
+    assert _annotation_texts(res.fig_conditional) == {target}
+
+
+def test_beta_label_unknown_warns(convergence_panel):
+    df = _labelled_panel(convergence_panel)
+    with pytest.warns(GeometricsWarning, match="Atlantis"):
+        res = analyze_beta_convergence(df, "gdppc", label=["Atlantis"])
+    assert _annotation_texts(res.fig) == set()
+    assert any("Atlantis" in n for n in res.notes)
+
+
+def test_beta_label_type_error(convergence_panel):
+    with pytest.raises(TypeError, match="label"):
+        analyze_beta_convergence(
+            convergence_panel, "gdppc", entity="unit", time="year", label=[1, 2]
+        )
+
+
+def test_beta_records_window_and_fixed_effects(convergence_panel):
+    df = convergence_panel.assign(
+        region=np.where(convergence_panel["unit"].astype(str) < "u4", "a", "b")
+    )
+    res = analyze_beta_convergence(
+        df, "gdppc", entity="unit", time="year", fixed_effects="region"
+    )
+    assert res.fixed_effects == ("region",)
+    assert (res.start, res.end) == (2000.0, 2005.0)
+    assert res.var_label == "gdppc"  # no label declared: the column name
+    labelled = analyze_beta_convergence(
+        set_labels(df, {"gdppc": "GDP per capita"}), "gdppc", entity="unit", time="year"
+    )
+    assert labelled.var_label == "GDP per capita"
+    from geometrics.convergence import compare_beta_convergence
+
+    layout = compare_beta_convergence([labelled]).fig.layout.to_plotly_json()
+    assert "growth of GDP per capita" in str(layout)
+
+
+# ---------------------------------------------------------------------------
+# compare_beta_convergence
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def beta_fits(sar_growth_panel, grid_gdf, grid_w):
+    ols = analyze_beta_convergence(sar_growth_panel, "y", entity="unit", time="year")
+    sdm = analyze_beta_convergence(
+        sar_growth_panel,
+        "y",
+        entity="unit",
+        time="year",
+        model="sdm",
+        gdf=grid_gdf,
+        w=grid_w,
+        n_draws=300,
+    )
+    return ols, sdm
+
+
+def test_compare_cells_equal_the_input_fits(beta_fits):
+    from geometrics._types import BetaComparisonResult
+    from geometrics.convergence import compare_beta_convergence
+
+    ols, sdm = beta_fits
+    res = compare_beta_convergence({"Plain": ols, "Spatial": sdm})
+    assert isinstance(res, BetaComparisonResult)
+    assert res.columns == ("Plain · OLS", "Spatial · OLS", "Spatial · SDM")
+    summary = res.summary.set_index("column")
+    assert summary.loc["Plain · OLS", "total"] == ols.beta_total
+    assert summary.loc["Plain · OLS", "speed"] == ols.speed
+    # the spatial fit's OLS baseline is the same regression as the plain OLS fit
+    assert summary.loc["Spatial · OLS", "total"] == pytest.approx(
+        ols.beta_total, abs=1e-14
+    )
+    for key in ("direct", "indirect", "total"):
+        assert summary.loc["Spatial · SDM", key] == getattr(sdm, f"beta_{key}")
+        assert summary.loc["Spatial · SDM", f"se_{key}"] == getattr(sdm, f"se_{key}")
+    assert summary.loc["Spatial · SDM", "aic"] == sdm.aic
+    assert summary.loc["Spatial · SDM", "half_life"] == sdm.half_life
+    assert summary.loc["Spatial · SDM", "w_spec"] == sdm.w_spec
+    # tidy long form: one row per column and effect
+    assert len(res.df) == 3 * 3
+    assert list(res.df.columns) == [
+        "column",
+        "spec",
+        "model",
+        "effect",
+        "estimate",
+        "se",
+        "pvalue",
+    ]
+    assert res.tidy() is res.df and res.glance() is res.summary
+    assert type(res.gt).__name__ == "GT"
+    assert isinstance(res.fig, go.Figure)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        res.columns = ()  # type: ignore[misc]
+
+
+def test_compare_without_ols_pairs_and_sequence_labels(beta_fits):
+    from geometrics.convergence import compare_beta_convergence
+
+    ols, sdm = beta_fits
+    res = compare_beta_convergence([ols, sdm], include_ols=False)
+    assert res.columns == ("(1)", "(2)")
+    assert list(res.summary["model"]) == ["ols", "sdm"]
+    assert res.include_ols is False
+    single = compare_beta_convergence(sdm, include_ols=False)
+    assert single.columns == ("(1)",)
+
+
+def test_compare_table_rows_and_stars(beta_fits):
+    from geometrics.convergence import compare_beta_convergence
+
+    _ols, sdm = beta_fits
+    res = compare_beta_convergence({"M": sdm}, digits=4)
+    html = res.gt.as_raw_html()
+    assert f"{sdm.beta_total:.4f}" in html
+    assert f"({sdm.se_total:.4f})" in html
+    for row in ("Direct", "Indirect", "Total", "Speed", "Half-life", "AIC"):
+        assert row in html
+
+
+def test_compare_validation(beta_fits):
+    from geometrics.convergence import compare_beta_convergence
+
+    ols, _sdm = beta_fits
+    with pytest.raises(TypeError, match="BetaConvergenceResult"):
+        compare_beta_convergence({"a": ols, "b": "nope"})
+    with pytest.raises(TypeError, match="mapping or a sequence"):
+        compare_beta_convergence(42)
+    with pytest.raises(ValueError, match="at least one"):
+        compare_beta_convergence({})
+    with pytest.raises(ValueError, match="digits"):
+        compare_beta_convergence([ols], digits=9)
+
+
+def test_compare_warns_on_mixed_variables(beta_fits, convergence_panel):
+    from geometrics.convergence import compare_beta_convergence
+
+    ols, _sdm = beta_fits
+    other = analyze_beta_convergence(
+        convergence_panel, "gdppc", entity="unit", time="year"
+    )
+    with pytest.warns(GeometricsWarning, match="different variables"):
+        res = compare_beta_convergence([ols, other])
+    assert any("different variables" in n for n in res.notes)
+
+
+def test_compare_interpret_is_association_only(beta_fits):
+    from geometrics.convergence import compare_beta_convergence
+
+    ols, sdm = beta_fits
+    text = compare_beta_convergence({"A": ols, "B": sdm}).interpret()
+    assert text.endswith(_ASSOC_NOTE)
+    assert "causes" not in text and "effect of" not in text
+    assert "speeds of convergence" in text
+    assert compare_beta_convergence({"B": sdm}).explain().topic == "spatial_convergence"

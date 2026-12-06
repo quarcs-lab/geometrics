@@ -498,3 +498,95 @@ def test_model_titles_keep_acronyms_and_proper_names():
         title = _model_title(model)
         assert title[0].isupper()
         assert title[1:] == title[1:].replace("durbin", "Durbin")  # no lowered names
+
+
+# ---------------------------------------------------------------------------
+# impact_method: the exact LeSage-Pace split (default) vs the legacy approximation
+# ---------------------------------------------------------------------------
+
+
+def _exact_direct_total(res, term: str, w_dense: np.ndarray) -> tuple[float, float]:
+    """Direct/total of ``term`` from the exact impact matrix (I - rho W)^-1 (b I + g W)."""
+    tidy = res.df.set_index("term")["estimate"]
+    n = w_dense.shape[0]
+    multiplier = np.linalg.inv(np.eye(n) - res.rho * w_dense)
+    s = multiplier @ (tidy[term] * np.eye(n) + tidy[f"W_{term}"] * w_dense)
+    return float(np.trace(s) / n), float(s.sum() / n)
+
+
+def test_sdm_default_impacts_are_exact(sar_field, grid_gdf, grid_w):
+    res = _lag_result(sar_field, grid_gdf, grid_w, model="sdm")
+    assert res.impact_method == "exact"
+    impacts = res.impacts.set_index("term")
+    w_dense = grid_w.full()[0]
+    for term in ("x1", "x2"):
+        direct, total = _exact_direct_total(res, term, w_dense)
+        assert impacts.loc[term, "direct"] == pytest.approx(direct, abs=1e-10)
+        assert impacts.loc[term, "total"] == pytest.approx(total, abs=1e-10)
+        assert impacts.loc[term, "indirect"] == pytest.approx(total - direct, abs=1e-10)
+
+
+def test_sdm_legacy_impacts_omit_the_lag_from_the_direct_effect(
+    sar_field, grid_gdf, grid_w
+):
+    exact = _lag_result(sar_field, grid_gdf, grid_w, model="sdm")
+    legacy = _lag_result(
+        sar_field, grid_gdf, grid_w, model="sdm", impact_method="legacy"
+    )
+    assert legacy.impact_method == "legacy"
+    tidy = legacy.df.set_index("term")["estimate"]
+    w_dense = grid_w.full()[0]
+    n = w_dense.shape[0]
+    adi = float(np.trace(np.linalg.inv(np.eye(n) - legacy.rho * w_dense)) / n)
+    e, lg = exact.impacts.set_index("term"), legacy.impacts.set_index("term")
+    for term in ("x1", "x2"):
+        assert lg.loc[term, "direct"] == pytest.approx(adi * tidy[term], abs=1e-10)
+        # the total is the same under both splits; only direct/indirect move
+        assert lg.loc[term, "total"] == pytest.approx(e.loc[term, "total"], abs=1e-10)
+        assert lg.loc[term, "direct"] != pytest.approx(e.loc[term, "direct"], abs=1e-6)
+
+
+def test_sar_impacts_agree_across_methods(sar_field, grid_gdf, grid_w):
+    exact = _lag_result(sar_field, grid_gdf, grid_w, model="sar")
+    legacy = _lag_result(
+        sar_field, grid_gdf, grid_w, model="sar", impact_method="legacy"
+    )
+    e, lg = exact.impacts.set_index("term"), legacy.impacts.set_index("term")
+    for key in ("direct", "indirect", "total"):
+        assert np.allclose(e[key], lg[key], atol=1e-10)
+
+
+def test_impact_method_validation(sar_field, grid_gdf, grid_w, two_weights):
+    with pytest.raises(ValueError, match="impact_method"):
+        _lag_result(sar_field, grid_gdf, grid_w, model="sdm", impact_method="full")
+    with pytest.raises(ValueError, match="impact_method"):
+        analyze_spatial_model_by_weights(
+            sar_field,
+            "y",
+            ["x1"],
+            gdf=grid_gdf,
+            weights=two_weights,
+            entity="unit",
+            time="year",
+            impact_method="simple",
+        )
+
+
+def test_by_weights_records_impact_method(
+    robustness_result, sar_field, grid_gdf, two_weights
+):
+    assert robustness_result.impact_method == "exact"
+    legacy = analyze_spatial_model_by_weights(
+        sar_field,
+        "y",
+        ["x1", "x2"],
+        gdf=grid_gdf,
+        weights=two_weights,
+        entity="unit",
+        time="year",
+        n_draws=N_DRAWS,
+        impact_method="legacy",
+    )
+    assert legacy.impact_method == "legacy"
+    # totals agree, the direct/indirect split moves
+    assert np.allclose(legacy.df["total"], robustness_result.df["total"], atol=1e-10)

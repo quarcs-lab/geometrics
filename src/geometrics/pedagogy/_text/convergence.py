@@ -63,33 +63,41 @@ register_topic(
         what=(
             "σ-convergence asks whether the *cross-sectional dispersion* of a variable shrinks "
             "over time — whether units become more alike. At each period the dispersion is "
-            "measured across units (the **standard deviation**, the **Gini index**, the "
-            "**coefficient of variation**), and the test regresses the **log dispersion** on "
-            "time: a **negative** slope means dispersion falls by a roughly constant proportion "
-            "each period, the hallmark of σ-convergence. It is the distributional complement to "
-            "β-convergence: β-convergence (poorer units growing faster) is *necessary but not "
-            "sufficient* for σ-convergence, because new shocks can re-spread the distribution "
-            "even while laggards catch up (Quah's critique)."
+            "measured across units: the **standard deviation of the log** (the classic σ), "
+            "and the **Gini index** and **coefficient of variation** of the levels. With many "
+            "periods the test regresses the **log dispersion** on time: a **negative** slope "
+            "means dispersion falls by a roughly constant proportion each period, the "
+            "hallmark of σ-convergence. With two snapshots (``method='endpoints'``) it "
+            "compares the start and the end: the India case study's per-capita luminosity "
+            "has a log standard deviation of 1.09 in 1996 and 0.95 in 2010, a 13.5% fall. "
+            "It is the distributional complement to β-convergence: β-convergence (poorer "
+            "units growing faster) is *necessary but not sufficient* for σ-convergence, "
+            "because new shocks can re-spread the distribution even while laggards catch up "
+            "(Quah's critique)."
         ),
         when_to_use=(
             "Use it to describe whether a cross-section is compressing or fanning out over time "
             "— income or productivity across regions, test scores across schools, health across "
             "countries. Pair it with β-convergence: β answers 'do laggards grow faster?' while "
             "σ answers 'is the whole distribution narrowing?'. Report several dispersion "
-            "measures, since the standard deviation is scale-dependent while the Gini and the "
-            "coefficient of variation are scale-free."
+            "measures: the standard deviation of the log is the convergence literature's σ, "
+            "while the Gini and the coefficient of variation of the levels are scale-free "
+            "inequality measures. When a variable is observed at only two points in time, "
+            "compare the endpoints instead of fitting a trend."
         ),
         caveats=(
             "σ-convergence is a *descriptive* statement about the distribution, not a causal "
             "mechanism; a narrowing spread does not say why units converged.",
-            "The standard deviation is in the variable's own units and grows with its level; "
-            "the Gini and the coefficient of variation are scale-free and often tell a clearer "
-            "story — compare them.",
+            "The standard deviation of the log and the inequality of the levels can move "
+            "differently (the log compresses the top of the distribution) — compare them.",
+            "A two-period comparison is a pair of snapshots: it shows whether the spread "
+            "narrowed between them, not a trend, and has no test statistic.",
             "Dispersion is only comparable across periods when the set of units is fixed, so a "
             "balanced panel is required; a changing composition can masquerade as convergence "
             "or divergence.",
-            "The Gini index is only defined for non-negative values, and the coefficient of "
-            "variation is unstable when the mean is near zero.",
+            "The Gini index and the coefficient of variation are computed on the (positive) "
+            "levels; the standard deviation needs strictly positive values because it is "
+            "taken on the log.",
         ),
         see_also=("beta_convergence", "fwl", "correlation_vs_causation"),
         references=(
@@ -170,8 +178,10 @@ register_topic(
             "impact of initial income, (β + γ)/(1 - ρ), replaces raw β, and the implied "
             "speed of convergence is computed from it. Ignoring significant spillovers "
             "typically *understates* convergence: part of each region's catch-up arrives "
-            "through its neighborhood (the headline finding of the bundled India study, "
-            "where the SDM raises the implied speed from about 3 to 5 percent a year)."
+            "through its neighborhood (the headline finding of the bundled India study: in "
+            "its preferred conditional model with state fixed effects the SDM raises the "
+            "implied speed from about 3.0 to 5.2 percent a year and shortens the half-life "
+            "from about 23 to 13 years)."
         ),
         when_to_use=(
             "Whenever ESDA shows the convergence variables are spatially clustered "
@@ -179,7 +189,8 @@ register_topic(
             "`analyze_spatial_diagnostics` on the convergence regression, and estimate "
             "`analyze_beta_convergence(model='sdm')` alongside OLS. Compare the OLS β "
             "with the SDM total impact and its direct/indirect split: the indirect share "
-            "is the neighborhood contribution to catch-up."
+            "is the neighborhood contribution to catch-up. `compare_beta_convergence` "
+            "lays several specifications side by side."
         ),
         caveats=(
             "Impacts, speeds and half-lives are conditional on the weights matrix W; "
