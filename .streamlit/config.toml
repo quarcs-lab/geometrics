@@ -1,2 +1,21 @@
+# Generated from geometrics.streamlit_app._app_theme (the launchers pass the same
+# values as --theme.* flags); tests/test_streamlit_app.py keeps the two in sync.
+
 [theme]
-base = "light"
+base = "dark"
+primaryColor = "#b45309"
+backgroundColor = "#0a1628"
+secondaryBackgroundColor = "#0f2140"
+textColor = "#e2e8f0"
+linkColor = "#38bdf8"
+borderColor = "#1e3a66"
+codeBackgroundColor = "#081120"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap"
+baseRadius = "0.6rem"
+showSidebarBorder = true
+
+[theme.sidebar]
+backgroundColor = "#081120"
+secondaryBackgroundColor = "#0f2140"

@@ -12,6 +12,7 @@ from typing import Any
 
 import streamlit as st
 
+from geometrics._theme import use_theme
 from geometrics.streamlit_app._pages import build_pages
 from geometrics.streamlit_app._sidebar import render_sidebar
 
@@ -47,7 +48,10 @@ def run_app(module: str | None = None) -> None:
 
     ``module`` is ``"explore"``, ``"analyze"`` or ``"learn"``; ``None`` falls back to
     the ``GEOMETRICS_MODULE`` environment variable (set by the launchers), and if that
-    is unset shows every page (the combined navigation).
+    is unset shows every page (the combined navigation). Every figure and table is drawn
+    in geometrics' dark theme, to match the app's navy look; the theme is set for this
+    session's script run only (a ContextVar), so concurrent sessions and the caller's
+    own :func:`geometrics.set_theme` are untouched.
     """
     if module is None:
         module = os.environ.get(GEOMETRICS_MODULE_ENV) or None
@@ -57,5 +61,6 @@ def run_app(module: str | None = None) -> None:
         page_icon=_page_icon(),
         layout="wide",
     )
-    active = render_sidebar(module)
-    st.navigation(build_pages(active, module)).run()
+    with use_theme("dark"):
+        active = render_sidebar(module)
+        st.navigation(build_pages(active, module)).run()

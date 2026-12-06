@@ -11,8 +11,9 @@ All three share one lean shell (a bundled-dataset picker and the spatial-weights
 controls) and differ only in which pages they expose. Because Streamlit runs as its
 own process, each launcher starts ``streamlit run`` in a subprocess tagged with the
 module via the ``GEOMETRICS_MODULE`` environment variable; the app body is
-:func:`geometrics.streamlit_app._entry.run_app`. The apps need the ``streamlit``
-extra: ``pip install "geometrics[streamlit]"``.
+:func:`geometrics.streamlit_app._entry.run_app`. The apps use the dark navy look of the
+docs site wherever they are started from (the launchers pass it as ``--theme.*``
+flags). The apps need the ``streamlit`` extra: ``pip install "geometrics[streamlit]"``.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ import os
 import subprocess
 import sys
 from typing import Any
+
+from geometrics.streamlit_app._app_theme import theme_flags
 
 __all__ = [
     "ExploreApp",
@@ -49,8 +52,12 @@ def _entry_script() -> str:
 
 
 def build_command(entry: str, run_kwargs: dict[str, Any]) -> list[str]:
-    """Build the ``streamlit run`` command line from the launch kwargs."""
-    cmd = [sys.executable, "-m", "streamlit", "run", entry]
+    """Build the ``streamlit run`` command line from the launch kwargs.
+
+    The app's dark navy theme travels as ``--theme.*`` flags, so it applies whichever
+    folder the app is started from.
+    """
+    cmd = [sys.executable, "-m", "streamlit", "run", entry, *theme_flags()]
     headless = run_kwargs.get("headless")
     if headless is None and run_kwargs.get("launch_browser") is False:
         headless = True

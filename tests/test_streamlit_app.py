@@ -267,3 +267,189 @@ def test_launcher_returns_command_without_running():
     cmd = apps.LearnApp(run=False, port=8765)
     assert cmd[-3].endswith("_run.py") or cmd[4].endswith("_run.py")
     assert "--server.port" in cmd
+
+
+# ---------------------------------------------------------------------------
+# The dark navy look
+# ---------------------------------------------------------------------------
+
+
+def _flag_pairs(flags: list[str]) -> dict[str, str]:
+    return dict(zip(flags[::2], flags[1::2], strict=True))
+
+
+def test_config_toml_and_launcher_flags_share_one_palette():
+    import tomllib
+    from pathlib import Path
+
+    from streamlit import config as st_config
+
+    from geometrics.streamlit_app._app_theme import (
+        APP_SIDEBAR_THEME,
+        APP_THEME,
+        config_toml,
+        theme_flags,
+    )
+
+    path = Path(__file__).resolve().parents[1] / ".streamlit" / "config.toml"
+    text = path.read_text(encoding="utf-8")
+    assert text == config_toml(), "regenerate .streamlit/config.toml from config_toml()"
+    parsed = tomllib.loads(text)["theme"]
+    assert parsed.pop("sidebar") == APP_SIDEBAR_THEME
+    assert parsed == APP_THEME
+    assert APP_THEME["base"] == "dark"
+
+    pairs = _flag_pairs(theme_flags())
+    assert len(pairs) == len(APP_THEME) + len(APP_SIDEBAR_THEME)
+    assert pairs["--theme.backgroundColor"] == APP_THEME["backgroundColor"]
+    assert (
+        pairs["--theme.sidebar.backgroundColor"] == APP_SIDEBAR_THEME["backgroundColor"]
+    )
+    assert pairs["--theme.showSidebarBorder"] == "true"
+    # every flag is an option this Streamlit knows (a typo would be silently ignored)
+    known = set(st_config.get_config_options())
+    assert {flag.removeprefix("--") for flag in pairs} <= known
+
+
+def test_launchers_pass_the_theme():
+    from geometrics.streamlit_app._app_theme import theme_flags
+
+    cmd = build_command("entry.py", {"port": 8601})
+    assert cmd[4] == "entry.py"
+    assert cmd[5 : 5 + len(theme_flags())] == theme_flags()
+
+
+def test_run_app_draws_in_the_dark_theme_for_its_session_only(monkeypatch):
+    import geometrics as gm
+    from geometrics.streamlit_app import _entry
+
+    seen: dict[str, str] = {}
+
+    class _Navigation:
+        def run(self) -> None:
+            seen["page"] = gm.get_theme()
+
+    def _sidebar(module):
+        seen["sidebar"] = gm.get_theme()
+
+    monkeypatch.setattr(_entry.st, "set_page_config", lambda **kwargs: None)
+    monkeypatch.setattr(_entry, "render_sidebar", _sidebar)
+    monkeypatch.setattr(_entry, "build_pages", lambda active, module: [])
+    monkeypatch.setattr(_entry.st, "navigation", lambda pages: _Navigation())
+    _entry.run_app("explore")
+    assert seen == {"sidebar": "dark", "page": "dark"}
+    assert gm.get_theme() == "light"  # the caller's theme is untouched
+
+
+def test_every_plotly_chart_keeps_the_figure_theme():
+    """Streamlit restyles figures with its own template unless ``theme=None``."""
+    import re
+    from pathlib import Path
+
+    import geometrics.streamlit_app as apps
+
+    calls = []
+    for path in sorted(Path(apps.__file__).parent.glob("*.py")):
+        calls += [
+            (path.name, call)
+            for call in re.findall(r"st\.plotly_chart\([^\n]*\)", path.read_text())
+        ]
+    assert calls
+    assert [c for c in calls if "theme=None" not in c[1]] == []
+
+
+# ---------------------------------------------------------------------------
+# The convergence pages' variable
+# ---------------------------------------------------------------------------
+
+
+def _with_columns(active: _data.Active, outcome: str, **columns) -> _data.Active:
+    """The toy context with extra numeric columns and another outcome."""
+    import dataclasses
+
+    df = active.df.copy()
+    for name, values in columns.items():
+        df[name] = values
+    df.attrs = dict(active.df.attrs)
+    numeric = tuple(active.numeric_vars) + tuple(
+        c for c in columns if c not in active.numeric_vars
+    )
+    return dataclasses.replace(active, df=df, numeric_vars=numeric, outcome=outcome)
+
+
+def test_convergence_variable_is_the_level_behind_a_log_outcome():
+    import numpy as np
+
+    from geometrics.streamlit_app._pages_explore import _level_choices
+
+    active = _active()
+    df = active.df
+    growth = df.groupby("unit")["gdppc"].transform(lambda s: s.iloc[-1] / s.iloc[0])
+    variant = _with_columns(
+        active, "ln_gdppc", ln_gdppc=np.log(df["gdppc"]), growth=growth
+    )
+    choices, default = _level_choices(variant)
+    assert default == "gdppc"
+    assert "ln_gdppc" in choices
+    assert "growth" not in choices  # a cross-section has no growth to follow
+
+    choices, default = _level_choices(active)
+    assert default == active.outcome == "gdppc"
+
+
+def test_convergence_variable_avoids_a_cross_section_outcome():
+    from geometrics.streamlit_app._pages_explore import _level_choices
+
+    active = _active()
+    df = active.df
+    growth = df.groupby("unit")["gdppc"].transform(lambda s: s.iloc[-1] / s.iloc[0])
+    first = df["unit"].iloc[0]
+    zeroed = df["gdppc"].where(~((df["unit"] == first) & (df["year"] == 2002)), 0.0)
+    # India's shape: the outcome is a growth cross-section, and the first panel level
+    # (gdppc) is zero for one unit while the next (pop) is always positive
+    variant = _with_columns(active, "growth", growth=growth, gdppc=zeroed)
+    choices, default = _level_choices(variant)
+    assert "growth" not in choices
+    assert choices.index("gdppc") < choices.index("pop")
+    assert default == "pop"
+    assert _data.nonpositive_units(variant.df, "gdppc", "unit") == [first]
+
+
+def _toy_with_a_zero():
+    gdf, df, df_dict = _toy_loader()
+    first = df["unit"].iloc[0]
+    df.loc[(df["unit"] == first) & (df["year"] == 2002), "gdppc"] = 0.0
+    return gdf, df, df_dict
+
+
+def test_page_convergence_leaves_out_units_that_are_ever_nonpositive(monkeypatch):
+    zero = "Toy — one zero (test)"
+    monkeypatch.setitem(_data.DATASETS, zero, {"loader": _toy_with_a_zero, "note": ""})
+    at = _page_app("a.page_convergence", dataset=zero).run()
+    assert not at.exception
+    captions = " ".join(c.value for c in at.caption)
+    assert "Left out: t" in captions and "zero or negative" in captions
+    assert len(at.get("plotly_chart")) >= 2  # β and σ both estimated
+    assert not at.error
+
+
+def test_page_inequality_leaves_out_units_that_are_ever_nonpositive(monkeypatch):
+    zero = "Toy — one zero (test)"
+    monkeypatch.setitem(_data.DATASETS, zero, {"loader": _toy_with_a_zero, "note": ""})
+    at = _page_app("a.page_inequality", dataset=zero).run()
+    assert not at.exception
+    assert not at.error  # the Theil index refuses the zero; the page leaves it out
+    captions = " ".join(c.value for c in at.caption)
+    assert "Left out: t" in captions and "Theil" in captions
+
+
+def test_over_time_pages_skip_cross_sections():
+    import numpy as np
+
+    from geometrics.streamlit_app._pages_explore import _level_choices
+
+    active = _active()
+    baseline = active.df.groupby("unit")["gdppc"].transform("first")
+    variant = _with_columns(active, "baseline", baseline=np.asarray(baseline))
+    choices, default = _level_choices(variant)
+    assert "baseline" not in choices and default == "gdppc"

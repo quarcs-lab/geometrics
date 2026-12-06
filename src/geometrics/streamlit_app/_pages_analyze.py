@@ -6,7 +6,11 @@ import streamlit as st
 
 from geometrics.streamlit_app._common import compute, show_result
 from geometrics.streamlit_app._data import Active, run_cached
-from geometrics.streamlit_app._pages_explore import _pick_var
+from geometrics.streamlit_app._pages_explore import (
+    _pick_level_var,
+    _pick_var,
+    _positive_units_only,
+)
 
 __all__ = [
     "page_convergence",
@@ -20,6 +24,10 @@ __all__ = [
 ]
 
 _BETA_MODELS = ("ols", "sar", "sem", "slx", "sdm")
+_LEVEL_HELP = (
+    "A level that changes over time (not a log or a growth rate): convergence takes "
+    "the logs itself."
+)
 _SPREG_MODELS = ("ols", "sar", "sem", "slx", "sdm", "sdem")
 _PANEL_MODELS = ("sdm", "sar", "sem", "sdem", "sac", "ols")
 _PANEL_FE = {
@@ -45,14 +53,15 @@ def page_convergence(active: Active) -> None:
     st.header("Convergence")
     c1, c2 = st.columns([2, 1])
     with c1:
-        var = _pick_var(active, key="conv_var")
+        var = _pick_level_var(active, key="conv_var", help=_LEVEL_HELP)
     with c2:
         model = st.selectbox(
             "β model", _BETA_MODELS, key="conv_model", help="Spatial variants add W."
         )
+    df = _positive_units_only(active, var, why="Convergence is measured on logs.")
 
     st.subheader("β-convergence — do poorer regions grow faster?")
-    kwargs: dict = {"var": var, "model": model}
+    kwargs: dict = {"var": var, "model": model, "drop_nonpositive": var}
     needs: tuple[str, ...] = ("df",)
     if model != "ols":
         needs = ("df", "gdf", "w")
@@ -73,7 +82,7 @@ def page_convergence(active: Active) -> None:
     st.subheader("σ-convergence — is the gap actually narrowing?")
     import geometrics as gm
 
-    sigma = compute(lambda: gm.analyze_sigma_convergence(active.df, var))
+    sigma = compute(lambda: gm.analyze_sigma_convergence(df, var))
     if sigma is not None:
         show_result(sigma, show_gt=True)
 
@@ -83,7 +92,7 @@ def page_clubs(active: Active) -> None:
     st.header("Convergence clubs (Phillips-Sul)")
     c1, c2, c3 = st.columns([2, 1, 1])
     with c1:
-        var = _pick_var(active, key="clubs_var")
+        var = _pick_level_var(active, key="clubs_var", help=_LEVEL_HELP)
     with c2:
         hp = st.checkbox("HP-filter the paths", value=True, key="clubs_hp")
     with c3:
@@ -104,7 +113,7 @@ def page_clubs(active: Active) -> None:
         show_result(res, show_gt=True)
         if res.fig_map is not None:
             st.subheader("The club map")
-            st.plotly_chart(res.fig_map, width="stretch")
+            st.plotly_chart(res.fig_map, width="stretch", theme=None)
 
 
 def page_spatial_model(active: Active) -> None:
@@ -253,7 +262,7 @@ def page_spatial_panel(active: Active) -> None:
         st.dataframe(res.wald, width="stretch", hide_index=True)
     if res.fig_map is not None:
         st.subheader("Estimated unit fixed effects")
-        st.plotly_chart(res.fig_map, width="stretch")
+        st.plotly_chart(res.fig_map, width="stretch", theme=None)
 
 
 def page_by_weights(active: Active) -> None:
@@ -303,7 +312,7 @@ def page_markov(active: Active) -> None:
     st.header("Distribution dynamics (Markov)")
     c1, c2, c3 = st.columns([2, 1, 1])
     with c1:
-        var = _pick_var(active, key="mkv_var")
+        var = _pick_level_var(active, key="mkv_var")
     with c2:
         k = st.slider("Classes", 3, 7, 4, key="mkv_k")
     with c3:
@@ -342,11 +351,12 @@ def page_inequality(active: Active) -> None:
     st.header("Regional inequality")
     c1, c2 = st.columns([2, 1])
     with c1:
-        var = _pick_var(active, key="ineq_var")
+        var = _pick_level_var(active, key="ineq_var")
     with c2:
         permutations = st.selectbox(
             "Spatial-Gini permutations", (0, 99), key="ineq_perm"
         )
+    df = _positive_units_only(active, var, why="The Theil index is measured on logs.")
 
     res = compute(
         lambda: run_cached(
@@ -355,6 +365,7 @@ def page_inequality(active: Active) -> None:
             active.w_method,
             active.w_k,
             needs=("df", "gdf", "w"),
+            drop_nonpositive=var,
             var=var,
             permutations=int(permutations),
         )
@@ -370,7 +381,7 @@ def page_inequality(active: Active) -> None:
             key="ineq_group",
             format_func=active.label,
         )
-        theil = compute(lambda: gm.analyze_theil_decomposition(active.df, var, group))
+        theil = compute(lambda: gm.analyze_theil_decomposition(df, var, group))
         if theil is not None:
             show_result(theil, show_gt=True)
 
@@ -423,5 +434,5 @@ def page_gwr(active: Active) -> None:
     if res is not None:
         for term, fig in res.figs.items():
             st.subheader(f"Local coefficient: {active.label(term)}")
-            st.plotly_chart(fig, width="stretch")
+            st.plotly_chart(fig, width="stretch", theme=None)
         show_result(res, fig=None, show_gt=True)
