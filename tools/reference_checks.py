@@ -10,6 +10,35 @@ class Check:
     verify: str
     experiment: str
     extra: str = ""
+    #: Optional code that reproduces published results on the case-study data. It runs
+    #: after ``PAPER_DATA`` in a "Replicate the published paper" section.
+    paper: str = ""
+
+
+PAPER_INTRO = (
+    "The known-answer check above uses a planted truth. This section reproduces the "
+    "published results of Mendez, Kabiraj & Li (2026), *Regional growth, convergence, "
+    "and spatial spillovers in India: A reproducible view from outer space* (REGION), "
+    "from the case-study data that `gm.data.load_india()` downloads. The paper reports "
+    "three decimals, so point estimates must fall within 0.0005 of the published "
+    "values, Monte-Carlo standard errors within 0.001 (they differ by draw) and AIC "
+    "within 1."
+)
+#: The paper's inputs: lights per person in 1996 and 2010, and its spatial weights
+#: (six nearest neighbors on WGS84 district centroids, row-standardized).
+PAPER_DATA = """\
+import numpy as np
+import pandas as pd
+
+gdf, df, dictionary = gm.data.load_india()
+df = gm.set_labels(df, dictionary, set_panel=True)
+w = gm.make_weights(gdf, method="knn", k=6, crs=None)
+# The paper's 16 geographic and socioeconomic controls (the initial level is the regressor).
+controls = [
+    v for v in dictionary.loc[dictionary["role"] == "covariate", "var_name"]
+    if v != "log_ntl_pc_1996"
+]
+"""
 
 
 GRID = """\
@@ -261,6 +290,25 @@ np.testing.assert_allclose(result.beta_total, expected_beta, atol=1e-10)
 np.testing.assert_allclose(result.speed, expected_speed, atol=1e-10)
 display(result.fig)""",
             "Try rho=1 for no catch-up. Then add small seeded disturbances and distinguish truth from the noisy estimate.",
+            paper="""# Fig. 2: the unconditional slope -0.020, a speed of 2.3% a year and a ~30-year half-life.
+ols = gm.analyze_beta_convergence(df, "ntl_pc")
+assert ols.n_obs == 520 and ols.horizon == 14
+assert abs(ols.beta_total - (-0.020)) < 5e-4
+assert round(ols.speed * 100, 1) == 2.3 and round(ols.half_life) == 30
+
+# Table 2, Model 1: the spatial Durbin model's impacts (estimate, standard error).
+sdm = gm.analyze_beta_convergence(df, "ntl_pc", model="sdm", gdf=gdf, w=w)
+published = {"direct": (-0.021, 0.002), "indirect": (-0.001, 0.006), "total": (-0.022, 0.006)}
+rows = []
+for effect, (estimate, se) in published.items():
+    got, got_se = getattr(sdm, f"beta_{effect}"), getattr(sdm, f"se_{effect}")
+    rows.append({"effect": effect, "published": estimate, "geometrics": got,
+                 "published SE": se, "geometrics SE": got_se})
+    assert abs(got - estimate) < 5e-4 and abs(got_se - se) < 1e-3
+assert abs(sdm.aic - (-2292)) < 1
+# Table 3, Model 1 SDM: 2.6% a year, a 27-year half-life.
+assert round(sdm.speed * 100, 1) == 2.6 and round(sdm.half_life) == 27
+display(pd.DataFrame(rows).round(4))""",
         ),
         "analyze_sigma_convergence": Check(
             "When every log-income deviation shrinks by rho each year, log standard deviation has slope log(rho).",
@@ -270,8 +318,94 @@ result = gm.analyze_sigma_convergence(df, "y")
 print(f"True / recovered log-dispersion slope: {expected:.5f} / {result.std_slope:.5f}")
 np.testing.assert_allclose(result.std_slope, expected, atol=1e-10)
 np.testing.assert_allclose(result.df["std"] / result.df["std"].iloc[0], rho**np.arange(6))
+# The Gini and the coefficient of variation are measured on the levels.
+level = df.loc[df["year"] == 2000, "y"].to_numpy()
+gini = np.abs(level[:, None] - level[None, :]).mean() / (2 * level.mean())
+np.testing.assert_allclose(result.df["gini"].iloc[0], gini, rtol=1e-10)
+np.testing.assert_allclose(result.df["cv"].iloc[0], level.std(ddof=1) / level.mean(), rtol=1e-10)
+# Two snapshots: the endpoints mode compares 2000 with 2005 directly.
+ends = gm.analyze_sigma_convergence(df, "y", method="endpoints")
+print(f"True / recovered 2005-to-2000 SD ratio: {rho**5:.5f} / {ends.std_end / ends.std_start:.5f}")
+np.testing.assert_allclose(ends.std_end / ends.std_start, rho**5, rtol=1e-12)
+np.testing.assert_allclose(ends.std_change, rho**5 - 1, rtol=1e-12)
 display(result.fig)""",
             "Try rho above 1 and predict the sign of the fitted sigma trend.",
+            paper="""# "The standard deviation of log per-capita luminosity falls from 1.09 in 1996 to
+# 0.95 in 2010, a 13.5% reduction."
+result = gm.analyze_sigma_convergence(df, "ntl_pc", method="endpoints")
+print(f"SD of log NTL per capita: {result.std_start:.4f} (1996) -> {result.std_end:.4f} (2010), "
+      f"{result.std_change:+.1%}")
+assert (result.start, result.end, result.n_units) == (1996, 2010, 520)
+assert round(result.std_start, 2) == 1.09 and round(result.std_end, 2) == 0.95
+assert abs(result.std_change - (-0.135)) < 5e-4
+display(result.gt)""",
+        ),
+        "compare_beta_convergence": Check(
+            "Two noise-free panels contract at known rates, rho = 0.70 and rho = 0.90 a year. Each stacked column must carry its own planted slope (rho^5 - 1)/5, speed -log(rho) and half-life log(2)/speed.",
+            GRID
+            + """\
+initial_deviation = np.linspace(-1.5, 1.5, len(units))
+
+
+def panel(rho):
+    rows = []
+    for t in range(6):
+        log_y = 8 + 0.05 * t + rho**t * initial_deviation
+        rows.append(pd.DataFrame({"unit": units, "year": 2000 + t, "y": np.exp(log_y)}))
+    return gm.set_panel(pd.concat(rows, ignore_index=True), entity="unit", time="year")
+""",
+            """rhos = {"Fast": 0.70, "Slow": 0.90}
+fits = {name: gm.analyze_beta_convergence(panel(rho), "y") for name, rho in rhos.items()}
+result = gm.compare_beta_convergence(fits)
+summary = result.summary.set_index("column")
+for name, rho in rhos.items():
+    row = summary.loc[f"{name} · OLS"]
+    assert row["total"] == fits[name].beta_total  # the cell is the fit's own estimate
+    np.testing.assert_allclose(row["total"], (rho**5 - 1) / 5, atol=1e-10)
+    np.testing.assert_allclose(row["speed"], -np.log(rho), atol=1e-10)
+    np.testing.assert_allclose(row["half_life"], np.log(2) / -np.log(rho), atol=1e-8)
+display(result.gt)""",
+            "Add a third panel with rho = 1. Predict its slope, speed and half-life before rerunning.",
+            paper="""# Tables 2 and 3: Models 1-4, OLS beside the spatial Durbin model.
+specs = {
+    "Model 1": (None, None),
+    "Model 2": (None, "state"),
+    "Model 3": (controls, None),
+    "Model 4": (controls, "state"),
+}
+fits = {
+    name: gm.analyze_beta_convergence(
+        df, "ntl_pc", x, model="sdm", gdf=gdf, w=w, fixed_effects=fe
+    )
+    for name, (x, fe) in specs.items()
+}
+table = gm.compare_beta_convergence(fits)
+summary = table.summary.set_index("column")
+# Published: OLS total, SDM direct / indirect / total, AIC (OLS, SDM).
+table2 = {
+    "Model 1": (-0.020, -0.021, -0.001, -0.022, -1945, -2292),
+    "Model 2": (-0.022, -0.021, -0.001, -0.022, -2409, -2468),
+    "Model 3": (-0.025, -0.026, -0.015, -0.041, -2211, -2358),
+    "Model 4": (-0.025, -0.025, -0.012, -0.037, -2465, -2501),
+}
+# Published: speed (% a year) and half-life (years), OLS then SDM.
+table3 = {
+    "Model 1": (2.3, 30, 2.6, 27),
+    "Model 2": (2.6, 27, 2.7, 26),
+    "Model 3": (3.0, 23, 6.2, 11),
+    "Model 4": (3.0, 23, 5.2, 13),
+}
+for model, (ols_total, direct, indirect, total, aic_ols, aic_sdm) in table2.items():
+    ols, sdm = summary.loc[f"{model} · OLS"], summary.loc[f"{model} · SDM"]
+    np.testing.assert_allclose(
+        [ols["total"], sdm["direct"], sdm["indirect"], sdm["total"]],
+        [ols_total, direct, indirect, total], atol=5e-4,
+    )
+    np.testing.assert_allclose([ols["aic"], sdm["aic"]], [aic_ols, aic_sdm], atol=1)
+    speed_ols, half_ols, speed_sdm, half_sdm = table3[model]
+    assert round(ols["speed"] * 100, 1) == speed_ols and round(ols["half_life"]) == half_ols
+    assert round(sdm["speed"] * 100, 1) == speed_sdm and round(sdm["half_life"]) == half_sdm
+display(table.gt)""",
         ),
         "analyze_convergence_clubs": Check(
             "The two groups converge internally toward different steady states. Compare partitions rather than the arbitrary numeric labels.",
@@ -368,6 +502,42 @@ np.testing.assert_allclose(effects.loc["rook"], truth, atol=0.35)
 assert not np.allclose(effects.loc["rook"], effects.loc["queen"])
 display(effects.assign(total_error=effects["total"] - true_total))""",
             "Generate the data with the queen graph instead. A correct graph need not give the closest estimate in every noisy sample.",
+            paper="""# Table 4: the Model 4 spatial Durbin model (controls + state fixed effects) under
+# seven weights matrices. Distance-band weights use India's metric CRS (EPSG:7755).
+weights = {
+    "4 nearest neighbors": gm.make_weights(gdf, method="knn", k=4, crs=None),
+    "6 nearest neighbors (base)": w,
+    "8 nearest neighbors": gm.make_weights(gdf, method="knn", k=8, crs=None),
+    "Queen contiguity": gm.make_weights(gdf, method="queen"),
+    "Rook contiguity": gm.make_weights(gdf, method="rook"),
+    "Inverse distance": gm.make_weights(
+        gdf, method="inverse_distance", power=1.0, crs="EPSG:7755"),
+    "Inverse distance squared": gm.make_weights(
+        gdf, method="inverse_distance", power=2.0, crs="EPSG:7755"),
+}
+cross = df[df["year"] == 1996]  # the growth rate and initial level are cross-sections
+result = gm.analyze_spatial_model_by_weights(
+    cross, "growth_ntl_pc_9610", ["log_ntl_pc_1996", *controls],
+    gdf=gdf, weights=weights, fixed_effects="state", period=1996,
+)
+# Published: direct, indirect, total (and their standard errors), AIC.
+table4 = {
+    "4 nearest neighbors": (-0.024, -0.008, -0.032, 0.002, 0.005, 0.006, -2468),
+    "6 nearest neighbors (base)": (-0.025, -0.012, -0.037, 0.002, 0.007, 0.007, -2501),
+    "8 nearest neighbors": (-0.025, -0.011, -0.036, 0.002, 0.008, 0.008, -2485),
+    "Queen contiguity": (-0.025, -0.010, -0.035, 0.002, 0.005, 0.005, -2463),
+    "Rook contiguity": (-0.025, -0.009, -0.034, 0.002, 0.004, 0.005, -2469),
+    "Inverse distance": (-0.025, -0.016, -0.041, 0.002, 0.007, 0.008, -2486),
+    "Inverse distance squared": (-0.025, -0.012, -0.037, 0.002, 0.006, 0.006, -2485),
+}
+effects = result.df.set_index("weights")
+for name, (d, i, t, sd, si, st, aic) in table4.items():
+    row = effects.loc[name]
+    np.testing.assert_allclose(row[["direct", "indirect", "total"]].astype(float), [d, i, t], atol=5e-4)
+    np.testing.assert_allclose(
+        row[["se_direct", "se_indirect", "se_total"]].astype(float), [sd, si, st], atol=1e-3)
+    assert abs(row["aic"] - aic) < 1
+display(effects[["direct", "indirect", "total", "aic"]].round(3))""",
         ),
         "analyze_markov_transitions": Check(
             "Start 500 independent units in two states and simulate transitions from a known probability matrix P.",
@@ -778,7 +948,16 @@ LOADER_CHECKS = {
 }
 LOADER_IDENTITIES = {
     "load_india": """assert panel["statedist"].nunique() == 520
-assert panel.groupby("statedist").size().eq(6).all()""",
+assert panel.groupby("statedist").size().eq(6).all()
+# Lights per person exist only at the paper's endpoints, and reproduce its growth rate.
+per_capita = panel.dropna(subset=["ntl_pc"])
+assert sorted(per_capita["year"].unique().tolist()) == [1996, 2010]
+first = panel[panel["year"] == 1996].set_index("statedist")
+np.testing.assert_allclose(np.log(first["ntl_pc"]), first["log_ntl_pc_1996"], atol=1e-5)
+growth = gm.growth_cross_section(panel, "ntl_pc", entity="statedist", time="year")
+np.testing.assert_allclose(
+    growth.set_index("statedist").loc[first.index, "growth"], first["growth_ntl_pc_9610"], atol=1e-12
+)""",
     "load_india_states": """np.testing.assert_allclose(np.log(panel["ntl_pc"]), panel["log_ntl_pc"], atol=1e-5)""",
     "load_bolivia": """assert panel["gid"].nunique() == 107
 np.testing.assert_allclose(np.log(panel["gdppc"]), panel["ln_gdppc"], atol=1e-8)""",

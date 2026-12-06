@@ -21,7 +21,7 @@ from urllib.parse import quote
 import nbformat
 import yaml
 from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
-from reference_checks import CHECKS
+from reference_checks import CHECKS, PAPER_DATA, PAPER_INTRO
 from reference_examples import APPS, EXAMPLES, WIDE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -156,8 +156,18 @@ def make_verification_notebook(name: str) -> str:
     cells += [
         new_markdown_cell("## Run the function and check the answer"),
         new_code_cell(check.verify.strip() + '\nprint("Known-answer check passed.")'),
-        new_markdown_cell(f"## Try it yourself\n\n{check.experiment}"),
     ]
+    if check.paper:
+        cells += [
+            new_markdown_cell(f"## Replicate the published paper\n\n{PAPER_INTRO}"),
+            new_code_cell(
+                PAPER_DATA
+                + "\n"
+                + check.paper.strip()
+                + '\nprint("The published results are reproduced.")'
+            ),
+        ]
+    cells.append(new_markdown_cell(f"## Try it yourself\n\n{check.experiment}"))
     return finish_notebook(cells)
 
 
