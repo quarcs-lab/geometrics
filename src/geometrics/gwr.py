@@ -33,6 +33,7 @@ from geometrics._labels import resolve_label
 from geometrics._mapping import continuous_map
 from geometrics._panel import resolve_entity_name, resolve_panel
 from geometrics._roles import resolve_roles
+from geometrics._theme import style_gt, themed
 from geometrics._types import GWRResult, MGWRResult
 from geometrics._validation import (
     GeometricsWarning,
@@ -324,7 +325,7 @@ def _gwr_gt(
         }
     )
     return (
-        GT(disp, rowname_col="Quantity")
+        style_gt(GT(disp, rowname_col="Quantity"))
         .tab_header(
             title=f"GWR: {outcome_label}",
             subtitle="geographically weighted regression (local model)",
@@ -336,6 +337,7 @@ def _gwr_gt(
     )
 
 
+@themed
 def analyze_gwr(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -351,7 +353,8 @@ def analyze_gwr(
     criterion: str = "AICc",
     standardize: bool = False,
     alpha: float = 0.05,
-    tiles: str | None = None,
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> GWRResult:
     """Fit a geographically weighted regression and map each local surface.
@@ -401,8 +404,13 @@ def analyze_gwr(
     alpha
         Nominal significance level for the corrected local t-tests.
     tiles
-        MapLibre base-map style for the coefficient maps, or ``None`` (default)
-        for the vector backend (deterministic PNG export).
+        MapLibre base-map style for the coefficient maps: ``"auto"`` (default) uses the active theme's
+        base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any other
+        name picks that style, and ``None`` draws the vector backend (deterministic
+        PNG export).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the local-R² map; per-term maps append the term label.
 
@@ -587,7 +595,7 @@ def _mgwr_gt(
         }
     )
     return (
-        GT(disp, rowname_col="Quantity")
+        style_gt(GT(disp, rowname_col="Quantity"))
         .tab_header(
             title=f"MGWR: {outcome_label}",
             subtitle="multiscale GWR — variables z-standardized",
@@ -621,7 +629,7 @@ def _mgwr_bw_gt(
         }
     )
     return (
-        GT(disp, rowname_col="Term")
+        style_gt(GT(disp, rowname_col="Term"))
         .tab_header(
             title="MGWR bandwidths",
             subtitle=f"adaptive nearest-neighbor bandwidths out of {n} units",
@@ -633,6 +641,7 @@ def _mgwr_bw_gt(
     )
 
 
+@themed
 def analyze_mgwr(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -645,7 +654,8 @@ def analyze_mgwr(
     kernel: str = "bisquare",
     criterion: str = "AICc",
     max_iter: int = 200,
-    tiles: str | None = None,
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> MGWRResult:
     """Fit a multiscale GWR: every term gets its own spatial scale (bandwidth).
@@ -686,8 +696,13 @@ def analyze_mgwr(
     max_iter
         Maximum number of multiscale backfitting iterations.
     tiles
-        MapLibre base-map style for the coefficient maps, or ``None`` (default)
-        for the vector backend (deterministic PNG export).
+        MapLibre base-map style for the coefficient maps: ``"auto"`` (default) uses the active theme's
+        base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any other
+        name picks that style, and ``None`` draws the vector backend (deterministic
+        PNG export).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the residual map; per-term maps append the term label.
 

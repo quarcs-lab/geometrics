@@ -30,7 +30,13 @@ from geometrics._common import entity_display_map
 from geometrics._geo import ensure_metric_crs, resolve_gdf_entity
 from geometrics._labels import resolve_label
 from geometrics._panel import resolve_entity_name, resolve_panel
-from geometrics._theme import MAP_SEQUENTIAL, apply_default_layout, color_for
+from geometrics._theme import (
+    MAP_SEQUENTIAL,
+    active,
+    apply_default_layout,
+    color_for,
+    themed,
+)
 from geometrics._types import DistributionOverTimeResult, SpacetimeHeatmapResult
 from geometrics._validation import (
     GeometricsWarning,
@@ -125,6 +131,7 @@ def _complete_cases(
 # ---------------------------------------------------------------------------
 
 
+@themed
 def explore_distribution_over_time(
     df: pd.DataFrame,
     var: str,
@@ -135,6 +142,7 @@ def explore_distribution_over_time(
     periods: Sequence[Any] | None = None,
     kind: Literal["ridgeline", "animated"] = "ridgeline",
     bandwidth: float | str | None = None,
+    theme: str | None = None,
     title: str | None = None,
 ) -> DistributionOverTimeResult:
     """Track how the cross-sectional distribution of one variable evolves over time.
@@ -169,6 +177,9 @@ def explore_distribution_over_time(
         Kernel bandwidth passed to :class:`scipy.stats.gaussian_kde` as
         ``bw_method`` (a scalar factor or ``"scott"`` / ``"silverman"``).
         ``None`` uses scipy's default (Scott's rule).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to a description built from the variable label.
 
@@ -269,7 +280,7 @@ def explore_distribution_over_time(
     else:
         fig = _animated_figure(use, grid, dens, x_label=x_label, time_label=time_label)
     if relative:
-        fig.add_vline(x=1.0, line_dash="dash", line_color="#888888", line_width=1)
+        fig.add_vline(x=1.0, line_dash="dash", line_color=active().muted, line_width=1)
     apply_default_layout(fig, title=title)
 
     return DistributionOverTimeResult(
@@ -436,6 +447,7 @@ def _animated_figure(
 # ---------------------------------------------------------------------------
 
 
+@themed
 def explore_spacetime_heatmap(
     df: pd.DataFrame,
     var: str,
@@ -445,6 +457,7 @@ def explore_spacetime_heatmap(
     gdf: gpd.GeoDataFrame | None = None,
     sort_by: Literal["value", "name", "north_south", "east_west"] = "value",
     relative: bool = False,
+    theme: str | None = None,
     title: str | None = None,
 ) -> SpacetimeHeatmapResult:
     """Draw one variable as an entity-by-time heatmap (every unit keeps its row).
@@ -474,6 +487,9 @@ def explore_spacetime_heatmap(
     relative
         Divide each column by its period mean, so 1.0 marks the period average and
         shading compares units within a period rather than tracking the level.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to a description built from the variable label.
 

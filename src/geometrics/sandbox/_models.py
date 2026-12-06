@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import apply_default_layout, color_for, ink
 from geometrics._types import SandboxResult
 from geometrics.sandbox._dgp import dense_w, lattice_gdf, queen_w_from_gdf, solve_sar
 from geometrics.sandbox._validate import check_float, check_int
@@ -269,7 +269,7 @@ def learn_omitted_spatial_lag(
     fig.add_hline(
         y=float(beta),
         line_dash="dash",
-        line_color="rgba(0,0,0,0.5)",
+        line_color=ink(0.5),
         annotation_text="planted β",
     )
     apply_default_layout(

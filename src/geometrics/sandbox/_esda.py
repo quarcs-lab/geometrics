@@ -11,10 +11,12 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from geometrics._theme import (
-    LISA_COLORS,
+    active,
     active_sequential_scale,
     apply_default_layout,
     color_for,
+    ink,
+    lisa_colors,
 )
 from geometrics._types import SandboxResult
 from geometrics.sandbox._dgp import dense_w, lattice_w, solve_sar
@@ -162,7 +164,7 @@ def learn_spatial_autocorrelation(
     fig.add_hline(
         y=expected_i,
         line_dash="dash",
-        line_color="rgba(0,0,0,0.5)",
+        line_color=ink(0.5),
         annotation_text="E[I] under no dependence",
         # Left end sits above the (low, negative) start of the curve — clear of the data.
         annotation_position="top left",
@@ -283,7 +285,7 @@ def learn_spatial_weights(
     fig.add_hline(
         y=float(moran_vals[0]),
         line_dash="dash",
-        line_color="rgba(0,0,0,0.5)",
+        line_color=ink(0.5),
     )
     apply_default_layout(
         fig,
@@ -428,10 +430,11 @@ def learn_lisa_clusters(
     codes = np.array([_LISA_ORDER.index(c) for c in cluster]).reshape(side, side)
     # A discrete colorscale: each category occupies an equal slice of [0, 1].
     n_cat = len(_LISA_ORDER)
+    colors = lisa_colors()
     colorscale = []
     for i, label in enumerate(_LISA_ORDER):
-        colorscale.append([i / n_cat, LISA_COLORS[label]])
-        colorscale.append([(i + 1) / n_cat, LISA_COLORS[label]])
+        colorscale.append([i / n_cat, colors[label]])
+        colorscale.append([(i + 1) / n_cat, colors[label]])
     fig = go.Figure(
         go.Heatmap(
             z=codes,
@@ -459,7 +462,7 @@ def learn_lisa_clusters(
             x1=block_slice[1].stop - 0.5,
             y0=block_slice[0].start - 0.5,
             y1=block_slice[0].stop - 0.5,
-            line={"color": "black", "width": 3},
+            line={"color": active().outline, "width": 3},
         )
     # A LISA color key: invisible marker traces just to populate the legend (the heatmap
     # itself has showscale=False), so the five cluster colors are decodable.
@@ -469,7 +472,7 @@ def learn_lisa_clusters(
                 x=[None],
                 y=[None],
                 mode="markers",
-                marker={"size": 12, "color": LISA_COLORS[label], "symbol": "square"},
+                marker={"size": 12, "color": colors[label], "symbol": "square"},
                 name=label,
                 showlegend=True,
                 hoverinfo="skip",
@@ -483,7 +486,7 @@ def learn_lisa_clusters(
         title="Planted clusters, recovered by LISA",
         subtitle=(
             f"{w_spec}; p < {alpha:g} on {permutations} permutations; "
-            "planted blocks outlined in black"
+            "planted blocks outlined"
         ),
         legend_title_text="LISA cluster",
     )

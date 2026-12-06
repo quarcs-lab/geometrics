@@ -36,9 +36,11 @@ import plotly.graph_objects as go
 from geometrics._theme import (
     MAP_DIVERGING,
     MAP_SEQUENTIAL,
+    active,
     apply_default_layout,
     color_for,
     compact_number,
+    resolve_tiles,
 )
 from geometrics._validation import ensure_geodataframe
 
@@ -52,11 +54,13 @@ __all__ = [
     "continuous_map",
 ]
 
-# Light grey for masked / not-significant polygons (matches LISA "Not significant").
-_MASK_GREY = "#d3d3d3"
 # Maps carry their own base layer, so the plot area runs nearly edge to edge.
 _MAP_MARGIN = {"l": 10, "r": 10, "t": 60, "b": 10}
-_POLYGON_EDGE = {"color": "white", "width": 0.5}
+
+
+def _polygon_edge() -> dict[str, Any]:
+    """Thin polygon outline in the active theme's edge color (white / navy)."""
+    return {"color": active().edge, "width": 0.5}
 
 
 def _wgs84_simplified(
@@ -168,6 +172,7 @@ def _polygon_trace(
     tiles: str | None, **kwargs: Any
 ) -> go.Choroplethmap | go.Choropleth:
     """Build one choropleth trace on the backend selected by ``tiles``."""
+    tiles = resolve_tiles(tiles)
     return go.Choroplethmap(**kwargs) if tiles is not None else go.Choropleth(**kwargs)
 
 
@@ -180,6 +185,7 @@ def _finish_map(
     legend_title: str | None = None,
 ) -> go.Figure:
     """Apply the backend layout (tiles or vector geo) and the geometrics theme."""
+    tiles = resolve_tiles(tiles)
     if tiles is not None:
         center, zoom = _center_zoom(bounds)
         fig.update_layout(map={"style": tiles, "center": center, "zoom": zoom})
@@ -251,7 +257,7 @@ def classified_map(
     scheme: str | None = "fisherjenks",
     k: int = 5,
     bins: Sequence[float] | None = None,
-    tiles: str | None = "carto-positron",
+    tiles: str | None = "auto",
     title: str | None = None,
     legend_title: str | None = None,
     hover_names: Mapping[Any, str] | None = None,
@@ -280,8 +286,8 @@ def classified_map(
     bins
         Explicit upper class bounds; overrides ``scheme`` / ``k``.
     tiles
-        MapLibre base-map style (``go.Choroplethmap``) or ``None`` for the vector
-        ``go.Choropleth`` backend.
+        MapLibre base-map style (``go.Choroplethmap``); ``"auto"`` (default) picks
+        the active theme's base map, ``None`` the vector ``go.Choropleth`` backend.
     title
         Figure title.
     legend_title
@@ -340,7 +346,7 @@ def classified_map(
                 showscale=False,
                 name=labels[ci],
                 showlegend=True,
-                marker={"line": dict(_POLYGON_EDGE)},
+                marker={"line": _polygon_edge()},
                 customdata=[[display[j], float(vals[j])] for j in members],
                 hovertemplate=(
                     "<b>%{customdata[0]}</b><br>"
@@ -361,7 +367,7 @@ def categorical_map(
     entity: str,
     colors: Mapping[str, str],
     category_order: Sequence[str] | None = None,
-    tiles: str | None = "carto-positron",
+    tiles: str | None = "auto",
     title: str | None = None,
     hover_names: Mapping[Any, str] | None = None,
     simplify: float | str | None = "auto",
@@ -387,8 +393,8 @@ def categorical_map(
         Legend/trace order. Categories listed here are drawn even when empty (stable
         trace counts across animation frames); default is order of first appearance.
     tiles
-        MapLibre base-map style (``go.Choroplethmap``) or ``None`` for the vector
-        ``go.Choropleth`` backend.
+        MapLibre base-map style (``go.Choroplethmap``); ``"auto"`` (default) picks
+        the active theme's base map, ``None`` the vector ``go.Choropleth`` backend.
     title
         Figure title.
     hover_names
@@ -428,7 +434,7 @@ def categorical_map(
                 showscale=False,
                 name=cat,
                 showlegend=True,
-                marker={"line": dict(_POLYGON_EDGE)},
+                marker={"line": _polygon_edge()},
                 customdata=[[display[j], labs[j]] for j in members],
                 hovertemplate=(
                     "<b>%{customdata[0]}</b><br>%{customdata[1]}<extra></extra>"
@@ -478,8 +484,8 @@ def continuous_map(
     mask_label
         Legend label for the masked layer.
     tiles
-        MapLibre base-map style (``go.Choroplethmap``) or ``None`` (default) for the
-        vector ``go.Choropleth`` backend.
+        MapLibre base-map style (``go.Choroplethmap``; ``"auto"`` is the active
+        theme's base map) or ``None`` (default) for the vector ``go.Choropleth`` backend.
     title
         Figure title.
     hover_names
@@ -525,7 +531,7 @@ def continuous_map(
         },
         "name": value_name,
         "showlegend": False,
-        "marker": {"line": dict(_POLYGON_EDGE)},
+        "marker": {"line": _polygon_edge()},
         "customdata": [[display[j], float(vals[j])] for j in keep],
         "hovertemplate": (
             "<b>%{customdata[0]}</b><br>"
@@ -544,11 +550,11 @@ def continuous_map(
                 geojson=_subset_fc(fc, hidden_ids),
                 locations=hidden_ids,
                 z=[0] * len(hidden),
-                colorscale=[[0.0, _MASK_GREY], [1.0, _MASK_GREY]],
+                colorscale=[[0.0, active().neutral], [1.0, active().neutral]],
                 showscale=False,
                 name=mask_label,
                 showlegend=True,
-                marker={"line": dict(_POLYGON_EDGE)},
+                marker={"line": _polygon_edge()},
                 customdata=[[display[j], mask_label] for j in hidden],
                 hovertemplate=(
                     "<b>%{customdata[0]}</b><br>%{customdata[1]}<extra></extra>"

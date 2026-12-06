@@ -252,3 +252,108 @@ def test_style_gt_is_a_noop_in_light_and_navy_in_dark():
     assert style_gt(gt) is gt
     gm.set_theme("dark")
     assert "#0f2140" in style_gt(gt).as_raw_html()
+
+
+# --- the theme reaches every public figure / table --------------------------------
+
+
+def _public(prefixes):
+    import inspect
+
+    import geometrics as gm
+
+    return {
+        n: getattr(gm, n)
+        for n in gm.__all__
+        if n.startswith(prefixes) and inspect.isfunction(getattr(gm, n))
+    }
+
+
+def test_every_explore_and_analyze_function_takes_theme():
+    import inspect
+
+    fns = _public(("explore_", "analyze_"))
+    assert len(fns) == 20
+    for name, fn in fns.items():
+        param = inspect.signature(fn).parameters.get("theme")
+        assert param is not None, name
+        assert param.kind is inspect.Parameter.KEYWORD_ONLY and param.default is None
+
+
+def test_learn_sandboxes_follow_the_global_theme_only():
+    import inspect
+
+    for name, fn in _public(("learn_",)).items():
+        assert "theme" not in inspect.signature(fn).parameters, name
+
+
+def test_every_map_defaults_to_auto_tiles():
+    import inspect
+
+    fns = _public(("explore_", "analyze_"))
+    with_tiles = {
+        n: inspect.signature(f).parameters["tiles"].default
+        for n, f in fns.items()
+        if "tiles" in inspect.signature(f).parameters
+    }
+    assert set(with_tiles) == {
+        "explore_choropleth_map",
+        "explore_connectivity_map",
+        "explore_lisa_cluster_map",
+        "analyze_beta_convergence",
+        "analyze_convergence_clubs",
+        "analyze_spatial_panel_model",
+        "analyze_gwr",
+        "analyze_mgwr",
+    }
+    assert set(with_tiles.values()) == {"auto"}
+
+
+def test_theme_kwarg_styles_one_call_only(sar_field, grid_gdf, grid_w):
+    import pytest
+
+    import geometrics as gm
+
+    res = gm.explore_moran_plot(
+        sar_field, "y", gdf=grid_gdf, w=grid_w, entity="unit", theme="dark"
+    )
+    assert res.fig.layout.template.layout.paper_bgcolor == "#0f2140"
+    assert {s.line.color for s in res.fig.layout.shapes} == {"rgba(226,232,240,0.35)"}
+    assert gm.get_theme() == "light"
+    light = gm.explore_moran_plot(sar_field, "y", gdf=grid_gdf, w=grid_w, entity="unit")
+    assert light.fig.layout.template.layout.paper_bgcolor == "white"  # plotly_white
+    with pytest.raises(ValueError, match="explore_moran_plot: theme must be one of"):
+        gm.explore_moran_plot(
+            sar_field, "y", gdf=grid_gdf, w=grid_w, entity="unit", theme="navy"
+        )
+
+
+def test_dark_maps_use_darkmatter_and_slate_neutral(sar_field, grid_gdf, grid_w):
+    import geometrics as gm
+
+    gm.set_theme("dark")
+    res = gm.explore_lisa_cluster_map(
+        sar_field, "y", gdf=grid_gdf, w=grid_w, entity="unit", permutations=99
+    )
+    fig_map = getattr(res, "fig_map", res.fig)
+    assert fig_map.layout.map.style == "carto-darkmatter"
+    ns = {t.name: t for t in fig_map.data}["Not significant"]
+    assert ns.colorscale[0][1] == "#3b4a63"
+    assert {t.marker.line.color for t in fig_map.data} == {"#0f2140"}
+
+
+def test_dark_theme_styles_great_tables(sar_field, grid_gdf, grid_w):
+    import geometrics as gm
+
+    res = gm.analyze_spatial_model(
+        sar_field,
+        "y",
+        ["x1"],
+        gdf=grid_gdf,
+        w=grid_w,
+        entity="unit",
+        time="year",
+        model="ols",
+        theme="dark",
+    )
+    assert "#0f2140" in res.gt.as_raw_html()

@@ -36,7 +36,7 @@ from plotly.subplots import make_subplots
 from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._labels import resolve_label
 from geometrics._panel import resolve_panel
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import apply_default_layout, color_for, style_gt, themed
 from geometrics._types import InequalityOverTimeResult, TheilDecompositionResult
 from geometrics._validation import (
     GeometricsWarning,
@@ -383,7 +383,7 @@ def _inequality_summary_and_gt(
     if w_spec is not None:
         subtitle += f" — W: {w_spec}"
     gt = (
-        GT(disp, rowname_col="Measure")
+        style_gt(GT(disp, rowname_col="Measure"))
         .tab_header(title=f"Inequality trends: {var_label}", subtitle=subtitle)
         .tab_source_note(
             "Trend = OLS slope of ln(measure) on time with HC1 standard errors. A "
@@ -394,6 +394,7 @@ def _inequality_summary_and_gt(
     return summary, gt
 
 
+@themed
 def analyze_inequality_over_time(
     df: pd.DataFrame,
     var: str,
@@ -406,6 +407,7 @@ def analyze_inequality_over_time(
     permutations: int = 99,
     start: Any = None,
     end: Any = None,
+    theme: str | None = None,
     title: str | None = None,
 ) -> InequalityOverTimeResult:
     """Track cross-sectional inequality measures over time and test their trend.
@@ -454,6 +456,9 @@ def analyze_inequality_over_time(
     start, end
         Optional first and last period to include (inclusive, on the scale of the
         time column). Default to the full range.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the figure.
 
@@ -782,7 +787,7 @@ def _theil_gt(
     if "p_between" in tab.columns:
         disp["p (between)"] = [_fmt(v, digits=3) for v in tab["p_between"]]
     gt = (
-        GT(disp, rowname_col="Period")
+        style_gt(GT(disp, rowname_col="Period"))
         .tab_header(
             title=f"Theil decomposition: {var_label}",
             subtitle=f"between / within {n_groups} {group_label} group(s)",
@@ -796,6 +801,7 @@ def _theil_gt(
     return gt
 
 
+@themed
 def analyze_theil_decomposition(
     df: pd.DataFrame,
     var: str,
@@ -805,6 +811,7 @@ def analyze_theil_decomposition(
     time: str | None = None,
     permutations: int = 0,
     seed: int = 12345,
+    theme: str | None = None,
     title: str | None = None,
 ) -> TheilDecompositionResult:
     """Decompose the Theil index between and within a group partition, per period.
@@ -840,6 +847,9 @@ def analyze_theil_decomposition(
         Seed for the permutation draws. ``TheilDSim`` has no seed parameter and
         draws from NumPy's global RNG, so ``np.random.seed(seed)`` is called once
         before the per-period loop.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the figure.
 

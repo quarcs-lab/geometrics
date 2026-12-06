@@ -53,10 +53,12 @@ from geometrics._labels import resolve_label
 from geometrics._mapping import classified_map
 from geometrics._panel import resolve_entity_name, resolve_panel, set_panel
 from geometrics._theme import (
-    ANNOTATION_BG,
+    active,
     annotation_corner,
     apply_default_layout,
     color_for,
+    style_gt,
+    themed,
 )
 from geometrics._types import BetaConvergenceResult, SigmaConvergenceResult
 from geometrics._validation import (
@@ -426,7 +428,7 @@ def _scatter_fig(
                 x=np.concatenate([xs, xs[::-1]]),
                 y=np.concatenate([ci[:, 1], ci[:, 0][::-1]]),
                 fill="toself",
-                fillcolor="rgba(0,0,0,0.12)",
+                fillcolor=active().band,
                 line={"color": "rgba(0,0,0,0)"},
                 hoverinfo="skip",
                 showlegend=False,
@@ -451,7 +453,7 @@ def _scatter_fig(
                 "color": color_for(0),
                 "size": 8,
                 "opacity": 0.75,
-                "line": {"color": "white", "width": 0.5},
+                "line": {"color": active().edge, "width": 0.5},
             },
             customdata=ents,
             hovertemplate=(
@@ -471,9 +473,9 @@ def _scatter_fig(
         yref="paper",
         showarrow=False,
         align="left",
-        bordercolor="rgba(0,0,0,0.2)",
+        bordercolor=active().annotation_border,
         borderwidth=1,
-        bgcolor=ANNOTATION_BG,
+        bgcolor=active().annotation_bg,
         text="<br>".join(stat_lines),
         **corner,
     )
@@ -570,7 +572,7 @@ def _beta_summary_and_gt(
     if w_spec is not None:
         subtitle += f" — W: {w_spec}"
     gt = (
-        GT(pd.DataFrame(disp), rowname_col="Metric")
+        style_gt(GT(pd.DataFrame(disp), rowname_col="Metric"))
         .tab_header(title=f"β-convergence: {var_label}", subtitle=subtitle)
         .tab_source_note(
             "β < 0 indicates convergence. Direct/Indirect/Total follow the "
@@ -582,6 +584,7 @@ def _beta_summary_and_gt(
     return summary, gt
 
 
+@themed
 def analyze_beta_convergence(
     df: pd.DataFrame,
     var: str,
@@ -601,6 +604,8 @@ def analyze_beta_convergence(
     n_draws: int = 10_000,
     seed: int = 20250620,
     min_obs: int = 10,
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> BetaConvergenceResult:
     """β-convergence of a panel variable, from plain OLS to the spatial Durbin model.
@@ -671,6 +676,14 @@ def analyze_beta_convergence(
         Seed for the Monte-Carlo draws (reproducible).
     min_obs
         Minimum number of cross-section units required.
+    tiles
+        MapLibre base-map style for ``fig_map``: ``"auto"`` (default) uses the active
+        theme's base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any
+        other name picks that style, and ``None`` draws the vector backend
+        (deterministic PNG export).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the growth-vs-initial scatter.
 
@@ -983,6 +996,7 @@ def analyze_beta_convergence(
             title=f"Growth of {var_label}, {t0:g}-{t1:g}",
             legend_title="growth",
             hover_names=ent_disp,
+            tiles=tiles,
         )
 
     out_df = pd.DataFrame(
@@ -1224,9 +1238,9 @@ def _sigma_fig(
         yref="paper",
         showarrow=False,
         align="left",
-        bordercolor="rgba(0,0,0,0.2)",
+        bordercolor=active().annotation_border,
         borderwidth=1,
-        bgcolor=ANNOTATION_BG,
+        bgcolor=active().annotation_bg,
         text="<br>".join(_sigma_annotation(trends, len(tab))),
         **corner,
     )
@@ -1297,7 +1311,7 @@ def _sigma_summary_and_gt(
         }
     )
     gt = (
-        GT(disp, rowname_col="Measure")
+        style_gt(GT(disp, rowname_col="Measure"))
         .tab_header(
             title=f"σ-convergence: {var_label}",
             subtitle=(
@@ -1314,6 +1328,7 @@ def _sigma_summary_and_gt(
     return summary, gt
 
 
+@themed
 def analyze_sigma_convergence(
     df: pd.DataFrame,
     var: str,
@@ -1324,6 +1339,7 @@ def analyze_sigma_convergence(
     end: float | None = None,
     min_periods: int = 3,
     vcov: str = "hetero",
+    theme: str | None = None,
     title: str | None = None,
 ) -> SigmaConvergenceResult:
     r"""σ-convergence: track and test the cross-sectional dispersion of a panel variable.
@@ -1357,6 +1373,9 @@ def analyze_sigma_convergence(
     vcov
         Standard errors of the trend regressions: ``"hetero"`` (HC1, default) or
         ``"iid"``. Does not change the point estimates.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the dual-axis figure.
 

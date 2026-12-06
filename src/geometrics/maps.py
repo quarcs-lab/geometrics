@@ -21,6 +21,7 @@ from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._labels import resolve_label
 from geometrics._mapping import _class_labels, _wgs84_simplified, classified_map
 from geometrics._panel import resolve_entity_name, resolve_panel
+from geometrics._theme import themed
 from geometrics._types import ChoroplethMapResult
 from geometrics._validation import (
     GeometricsWarning,
@@ -87,6 +88,7 @@ def _class_column(
     return pd.Series([labels[i] for i in yb], dtype="object")
 
 
+@themed
 def explore_choropleth_map(
     df: pd.DataFrame,
     var: str,
@@ -99,9 +101,10 @@ def explore_choropleth_map(
     scheme: str | None = "fisherjenks",
     k: int = 5,
     bins: Sequence[float] | None = None,
-    tiles: str | None = "carto-positron",
+    tiles: str | None = "auto",
     hover: str | Sequence[str] | None = None,
     simplify: float | str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> ChoroplethMapResult:
     """Map one variable across entities as a classed (or continuous) choropleth.
@@ -136,13 +139,18 @@ def explore_choropleth_map(
     bins
         Explicit upper class bounds (overrides ``scheme`` / ``k``).
     tiles
-        MapLibre base-map style (default ``"carto-positron"``) or ``None`` for the
-        vector backend (deterministic PNG export).
+        MapLibre base-map style: ``"auto"`` (default) uses the active theme's
+        base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any other
+        name picks that style, and ``None`` draws the vector backend (deterministic
+        PNG export).
     hover
         Extra ``df`` column(s) appended to the hover box.
     simplify
         Geometry simplification: ``"auto"`` (metric tolerance = max bounding-box
         dimension / 2000), a float tolerance in meters, or ``None`` to disable.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to the variable label plus the mapped period.
 

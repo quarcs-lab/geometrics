@@ -46,7 +46,7 @@ from geometrics._panel_ml import (
     dkraay_default_lags,
     fit_spatial_panel,
 )
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import active, apply_default_layout, color_for, style_gt, themed
 from geometrics._types import SpatialPanelModelResult
 from geometrics._validation import (
     GeometricsWarning,
@@ -376,7 +376,7 @@ def _coefficient_gt(
     header = title or f"{kind[0].upper() + kind[1:]} panel model of {outcome_label}"
     fe = _FE_LABELS[fe_type] + (" (Lee-Yu)" if leeyu else "")
     gt = (
-        GT(disp, rowname_col="Term", groupname_col="Equation")
+        style_gt(GT(disp, rowname_col="Term", groupname_col="Equation"))
         .tab_header(
             title=header,
             subtitle=(
@@ -466,7 +466,12 @@ def _impacts_fig(
                 col=col_idx,
             )
         fig.add_vline(
-            x=0.0, line_dash="dot", line_color="grey", line_width=1, row=1, col=col_idx
+            x=0.0,
+            line_dash="dot",
+            line_color=active().muted,
+            line_width=1,
+            row=1,
+            col=col_idx,
         )
     fig.update_yaxes(
         categoryorder="array", categoryarray=list(reversed(terms)), row=1, col=1
@@ -520,6 +525,7 @@ def _fe_map(
 # ---------------------------------------------------------------------------
 
 
+@themed
 def analyze_spatial_panel_model(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -539,6 +545,8 @@ def analyze_spatial_panel_model(
     seed: int | None = 20250620,
     entity: str | None = None,
     time: str | None = None,
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> SpatialPanelModelResult:
     """Estimate a fixed-effects spatial panel model (Stata ``xsmle`` conventions).
@@ -606,6 +614,14 @@ def analyze_spatial_panel_model(
         The time column may also be a covariate (a linear trend), and need not be
         numeric: labels that all parse as numbers ("1" ... "12") are ordered by value,
         and datetimes and pandas Periods chronologically.
+    tiles
+        MapLibre base-map style for ``fig_map``: ``"auto"`` (default) uses the active
+        theme's base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any
+        other name picks that style, and ``None`` draws the vector backend
+        (deterministic PNG export).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Header for the coefficient table (and the impacts figure).
 
@@ -869,7 +885,7 @@ def analyze_spatial_panel_model(
         else None
     )
     fig_map = (
-        _fe_map(gdf, ids, fit.alpha, outcome_label=y_label)
+        _fe_map(gdf, ids, fit.alpha, outcome_label=y_label, tiles=tiles)
         if gdf is not None and fit.alpha is not None
         else None
     )

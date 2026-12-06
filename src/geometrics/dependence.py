@@ -33,11 +33,13 @@ from geometrics._labels import resolve_label
 from geometrics._mapping import categorical_map
 from geometrics._panel import resolve_entity_name, resolve_panel
 from geometrics._theme import (
-    ANNOTATION_BG,
     LISA_COLORS,
+    active,
     annotation_corner,
     apply_default_layout,
     color_for,
+    lisa_colors,
+    themed,
 )
 from geometrics._types import (
     LisaClusterMapResult,
@@ -77,7 +79,10 @@ _QUADRANT_COLORS = {short: LISA_COLORS[full] for short, full in _QUADRANT_FULL.i
 # Legend/trace order of the LISA cluster map (clusters first, outliers, then grey).
 _LISA_ORDER = ("High-High", "Low-Low", "Low-High", "High-Low", "Not significant")
 
-_REFLINE = {"dash": "dash", "color": "rgba(0,0,0,0.35)", "width": 1}
+
+def _refline() -> dict[str, Any]:
+    """Dashed reference line (zero axes, E[I]) in the active theme's ink."""
+    return {"dash": "dash", "color": active().refline, "width": 1}
 
 
 def _w_spec(w: W) -> str:
@@ -185,7 +190,7 @@ def _moran_scatter(
                 marker={
                     "color": colors.get(cat, color_for(0)),
                     "size": 9,
-                    "line": {"color": "white", "width": 0.5},
+                    "line": {"color": active().edge, "width": 0.5},
                 },
                 customdata=[
                     [display[i], float(z[i]), float(lag[i]), cat] for i in members
@@ -205,14 +210,14 @@ def _moran_scatter(
             x=xs,
             y=intercept + slope * xs,
             mode="lines",
-            line={"color": "#2a2a2a", "width": 2},
+            line={"color": active().fit_line, "width": 2},
             name="OLS fit",
             hoverinfo="skip",
             showlegend=False,
         )
     )
-    fig.add_hline(y=0.0, line=dict(_REFLINE))
-    fig.add_vline(x=0.0, line=dict(_REFLINE))
+    fig.add_hline(y=0.0, line=_refline())
+    fig.add_vline(x=0.0, line=_refline())
     # Include the fit-line endpoints so the stat box avoids the regression line too, not
     # just the point cloud (otherwise it lands where the line runs to a corner).
     fit_ys = intercept + slope * xs
@@ -227,8 +232,8 @@ def _moran_scatter(
             f"E[I] = {expected_i:.3f}<br>"
             f"p (perm) = {p_sim:.3f}"
         ),
-        bgcolor=ANNOTATION_BG,
-        bordercolor="rgba(0,0,0,0.2)",
+        bgcolor=active().annotation_bg,
+        bordercolor=active().annotation_border,
         borderwidth=1,
         **corner,
     )
@@ -243,6 +248,7 @@ def _moran_scatter(
     return fig
 
 
+@themed
 def explore_moran_plot(
     df: pd.DataFrame,
     var: str,
@@ -254,6 +260,7 @@ def explore_moran_plot(
     time: str | None = None,
     permutations: int = 999,
     seed: int | None = 12345,
+    theme: str | None = None,
     title: str | None = None,
 ) -> MoranPlotResult:
     """Draw the Moran scatterplot and test global spatial autocorrelation in ``var``.
@@ -293,6 +300,9 @@ def explore_moran_plot(
         ``None`` geometrics calls ``numpy.random.seed(seed)`` immediately before the
         test to make ``p_sim`` reproducible. Pass ``None`` to leave the global state
         untouched.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to ``"Moran scatterplot: <label> (<period>)"``.
 
@@ -395,6 +405,7 @@ def explore_moran_plot(
     )
 
 
+@themed
 def explore_lisa_cluster_map(
     df: pd.DataFrame,
     var: str,
@@ -407,7 +418,8 @@ def explore_lisa_cluster_map(
     permutations: int = 999,
     seed: int | None = 12345,
     alpha: float = 0.05,
-    tiles: str | None = "carto-positron",
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> LisaClusterMapResult:
     """Map local Moran (LISA) clusters of ``var`` and the matching Moran scatterplot.
@@ -450,8 +462,13 @@ def explore_lisa_cluster_map(
     alpha
         Significance level masking the cluster labels (``p_sim < alpha``).
     tiles
-        MapLibre base-map style for the cluster map (default ``"carto-positron"``)
-        or ``None`` for the vector backend (deterministic PNG export).
+        MapLibre base-map style for the cluster map: ``"auto"`` (default) uses the active theme's
+        base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any other
+        name picks that style, and ``None`` draws the vector backend (deterministic
+        PNG export).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Cluster-map title. Defaults to ``"LISA clusters: <label> (<period>)"``; the
         scatter always uses its own composed title.
@@ -546,7 +563,7 @@ def explore_lisa_cluster_map(
         cross,
         cluster,
         entity=gdf_entity,
-        colors=LISA_COLORS,
+        colors=lisa_colors(),
         category_order=list(_LISA_ORDER),
         tiles=tiles,
         hover_names=display_map,
@@ -561,7 +578,7 @@ def explore_lisa_cluster_map(
         lag=lag,
         labels=cluster,
         categories=_LISA_ORDER,
-        colors=LISA_COLORS,
+        colors=lisa_colors(),
         display=display,
         moran_i=float(mi.I),
         expected_i=float(mi.EI),
@@ -591,6 +608,7 @@ def explore_lisa_cluster_map(
     )
 
 
+@themed
 def explore_moran_over_time(
     df: pd.DataFrame,
     var: str,
@@ -601,6 +619,7 @@ def explore_moran_over_time(
     time: str | None = None,
     permutations: int = 999,
     seed: int | None = 12345,
+    theme: str | None = None,
     title: str | None = None,
 ) -> MoranOverTimeResult:
     """Track global Moran's I in ``var`` period by period on a fixed entity set.
@@ -637,6 +656,9 @@ def explore_moran_over_time(
         *each* period's test — every period's p-value is then reproducible on its
         own, independent of which other periods are present. ``None`` leaves the
         random state untouched.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to ``"Global Moran's I over time: <label>"``.
 
@@ -794,7 +816,7 @@ def explore_moran_over_time(
                 "size": 11,
                 "color": color_for(0),
                 "symbol": ["circle" if s else "circle-open" for s in significant],
-                "line": {"color": "white", "width": 1},
+                "line": {"color": active().edge, "width": 1},
             },
             customdata=np.column_stack(
                 [
@@ -830,13 +852,13 @@ def explore_moran_over_time(
         showarrow=False,
         text="filled markers: p (perm) < 0.05",
         font={"size": 12},
-        bgcolor=ANNOTATION_BG,
+        bgcolor=active().annotation_bg,
         **caption,
     )
     if y0 <= expected_i <= y1:
         fig.add_hline(
             y=expected_i,
-            line=dict(_REFLINE),
+            line=_refline(),
             annotation_text=f"E[I] = {expected_i:.3f}",
             annotation_position="bottom left",
         )
@@ -851,7 +873,7 @@ def explore_moran_over_time(
             showarrow=False,
             text=f"E[I] = {expected_i:.3f} (no dependence)",
             font={"size": 12},
-            bgcolor=ANNOTATION_BG,
+            bgcolor=active().annotation_bg,
             x=ex,
             y=ey,
             xanchor="left" if ex < 0.5 else "right",

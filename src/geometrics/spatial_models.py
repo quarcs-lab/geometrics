@@ -43,7 +43,7 @@ from geometrics._impacts import (
 from geometrics._labels import resolve_label, resolve_labels
 from geometrics._panel import resolve_panel
 from geometrics._roles import resolve_roles
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import apply_default_layout, color_for, style_gt, themed
 from geometrics._types import (
     SpatialDiagnosticsResult,
     SpatialModelResult,
@@ -398,7 +398,7 @@ def _coefficient_gt(
     )
     header = title or f"{_MODEL_LABELS[model].capitalize()} model of {outcome_label}"
     return (
-        GT(disp, rowname_col="Term")
+        style_gt(GT(disp, rowname_col="Term"))
         .tab_header(
             title=header,
             subtitle=(
@@ -438,6 +438,7 @@ def _restrict_w(w: W, kept: list[Any], *, func: str) -> W:
 # ---------------------------------------------------------------------------
 
 
+@themed
 def analyze_spatial_model(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -455,6 +456,7 @@ def analyze_spatial_model(
     n_draws: int = 10_000,
     seed: int | None = 20250620,
     spat_diag: bool = False,
+    theme: str | None = None,
     title: str | None = None,
 ) -> SpatialModelResult:
     """Estimate a cross-sectional spatial econometric model with impact decomposition.
@@ -507,6 +509,9 @@ def analyze_spatial_model(
     spat_diag
         For ``model="ols"`` only: attach spreg's spatial diagnostics to the fitted
         object (see :func:`analyze_spatial_diagnostics` for the full workflow).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Header for the coefficient table. Defaults to the model and outcome labels.
 
@@ -747,7 +752,7 @@ def _diagnostics_gt(
         }
     )
     return (
-        GT(disp, rowname_col="Test")
+        style_gt(GT(disp, rowname_col="Test"))
         .tab_header(
             title=f"Spatial dependence diagnostics for {outcome_label}",
             subtitle=f"OLS residual tests | W: {w_spec}",
@@ -756,6 +761,7 @@ def _diagnostics_gt(
     )
 
 
+@themed
 def analyze_spatial_diagnostics(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -768,6 +774,7 @@ def analyze_spatial_diagnostics(
     time: str | None = None,
     fixed_effects: str | None = None,
     alpha: float = 0.05,
+    theme: str | None = None,
 ) -> SpatialDiagnosticsResult:
     """Run the LM specification tests on OLS residuals and recommend a spatial model.
 
@@ -798,6 +805,9 @@ def analyze_spatial_diagnostics(
         Categorical column expanded to ``drop_first`` dummies in the OLS design.
     alpha
         Significance level for the decision rule.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
 
     Returns
     -------
@@ -1055,7 +1065,7 @@ def _robustness_gt(
         }
     )
     return (
-        GT(disp, rowname_col="Weights")
+        style_gt(GT(disp, rowname_col="Weights"))
         .tab_header(
             title=f"Impacts of {focal_label} under alternative spatial weights",
             subtitle=f"{_MODEL_LABELS[model].capitalize()} model, re-estimated per W",
@@ -1064,6 +1074,7 @@ def _robustness_gt(
     )
 
 
+@themed
 def analyze_spatial_model_by_weights(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -1080,6 +1091,7 @@ def analyze_spatial_model_by_weights(
     fixed_effects: str | None = None,
     n_draws: int = 10_000,
     seed: int | None = 20250620,
+    theme: str | None = None,
     title: str | None = None,
 ) -> WeightsRobustnessResult:
     """Re-estimate a spatial model under alternative weights and compare the impacts.
@@ -1122,6 +1134,9 @@ def analyze_spatial_model_by_weights(
         weights specification, so rows are reproducible individually).
     seed
         Seed for the Monte-Carlo draws.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to a title naming the focal regressor.
 

@@ -36,7 +36,12 @@ from plotly.subplots import make_subplots
 from geometrics._geo import _align_panel_wide
 from geometrics._labels import resolve_label
 from geometrics._panel import resolve_panel
-from geometrics._theme import active_sequential_scale, apply_default_layout
+from geometrics._theme import (
+    active_sequential_scale,
+    apply_default_layout,
+    style_gt,
+    themed,
+)
 from geometrics._types import MarkovTransitionsResult, SpatialMarkovResult
 from geometrics._validation import (
     GeometricsWarning,
@@ -247,6 +252,7 @@ def _transition_heatmap(
     return trace
 
 
+@themed
 def analyze_markov_transitions(
     df: pd.DataFrame,
     var: str,
@@ -258,6 +264,7 @@ def analyze_markov_transitions(
     bins: Sequence[float] | None = None,
     per_period: bool = True,
     relative: bool = False,
+    theme: str | None = None,
     title: str | None = None,
 ) -> MarkovTransitionsResult:
     r"""Estimate a discrete Markov chain of movement between distribution states.
@@ -296,6 +303,9 @@ def analyze_markov_transitions(
     relative
         Divide ``var`` by its cross-sectional mean per period first (so 1.0 marks the
         period average). Default ``False``.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title (a default naming the variable is used when ``None``).
 
@@ -481,7 +491,7 @@ def analyze_markov_transitions(
     # Great Tables cannot format infinities (absorbing-state sojourn times): show NA.
     summary["value"] = summary["value"].replace([np.inf, -np.inf], np.nan)
     gt = (
-        GT(summary, groupname_col="section")
+        style_gt(GT(summary, groupname_col="section"))
         .tab_header(title=f"Markov transition summary — {var_label}", subtitle=subtitle)
         .cols_label(measure="Measure", value="Value")
         .fmt_number(columns="value", decimals=3)
@@ -507,6 +517,7 @@ def analyze_markov_transitions(
     )
 
 
+@themed
 def analyze_spatial_markov(
     df: pd.DataFrame,
     var: str,
@@ -519,6 +530,7 @@ def analyze_spatial_markov(
     m: int | None = None,
     fixed: bool = True,
     relative: bool = True,
+    theme: str | None = None,
     title: str | None = None,
 ) -> SpatialMarkovResult:
     """Estimate a spatial Markov chain: transitions conditioned on the neighbors' state.
@@ -558,6 +570,9 @@ def analyze_spatial_markov(
     relative
         Divide ``var`` by its cross-sectional mean per period first (default ``True``,
         the distribution-dynamics convention for income data).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title (a default naming the variable is used when ``None``).
 
@@ -773,7 +788,7 @@ def analyze_spatial_markov(
         ]
     )
     gt = (
-        GT(tests)
+        style_gt(GT(tests))
         .tab_header(
             title=f"Spatial homogeneity tests — {var_label}",
             subtitle=(
