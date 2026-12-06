@@ -149,6 +149,11 @@ The version lives in THREE files: `pyproject.toml`, `src/geometrics/__init__.py`
 (`__version__`) and `CITATION.cff` (with `date-released`). Run `uv lock` after
 bumping so the lockfile records it too. Keep them in sync.
 
+After the release reaches PyPI, pin `requirements.txt` to it
+(`geometrics[streamlit,dynamics]==X.Y.Z`) and commit to main: Community Cloud reinstalls
+the hosted apps only when that file changes. Never pin a version before it is on PyPI
+(the rebuild fails); a test keeps the pin at or below `__version__`.
+
 ## Case-study data
 
 `geometrics.data.load_india()` fetches the paper's files from GitHub raw URLs pinned to
