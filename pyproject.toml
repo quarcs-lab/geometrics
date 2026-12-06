@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "geometrics"
-version = "0.2.1"
+version = "0.2.2"
 description = "Regional growth, convergence, and inequality analysis on the PySAL stack."
 readme = "README.md"
 license = { text = "MIT" }
@@ -181,7 +181,12 @@ markers = [
     "app: tests that require the optional streamlit (apps) extra",
     "slow: long-running tests (GWR on the full case study, large Monte-Carlo draws)",
 ]
-filterwarnings = ["ignore::DeprecationWarning"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    # Internal code and tests must never call a deprecated geometrics spelling by
+    # accident; pytest.warns still records the deliberate ones.
+    "error::geometrics._warnings.GeometricsDeprecationWarning",
+]
 
 [tool.coverage.run]
 source = ["geometrics"]

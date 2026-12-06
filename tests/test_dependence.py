@@ -222,9 +222,12 @@ def test_lisa_frame_columns_and_masking(lisa_res):
         "local_i",
         "quadrant",
         "p_sim",
+        "p_adj",
         "cluster",
     ]
     assert len(df) == 64
+    assert lisa_res.adjust is None
+    np.testing.assert_array_equal(df["p_adj"], df["p_sim"])  # no adjustment
     assert set(df["quadrant"]) <= QUADRANTS
     assert df["p_sim"].between(0.0, 1.0).all()
     # The cluster label is the significance-masked quadrant.
@@ -248,7 +251,7 @@ def test_lisa_seed_reproducible(sar_field, grid_gdf, grid_w):
 
 
 def test_lisa_map_has_fixed_categorical_traces(lisa_res):
-    fig = lisa_res.fig
+    fig = lisa_res.fig_map
     assert len(fig.data) <= 5
     assert [trace.name for trace in fig.data] == list(CANONICAL)
     by_name = {trace.name: trace for trace in fig.data}
@@ -263,8 +266,9 @@ def test_lisa_map_tiles_backend(sar_field, grid_gdf, attached_w):
     res = explore_lisa_cluster_map(
         sar_field, "y", gdf=grid_gdf, w=attached_w, entity="unit", time="year"
     )
-    assert all(isinstance(trace, go.Choroplethmap) for trace in res.fig.data)
-    assert res.fig.layout.map.style == "carto-positron"
+    assert all(isinstance(trace, go.Choroplethmap) for trace in res.fig_map.data)
+    assert res.fig_map.layout.map.style == "carto-positron"
+    assert res.fig.layout.map.style == "carto-positron"  # the linked figure too
 
 
 def test_lisa_scatter_colored_by_cluster(lisa_res):
@@ -323,6 +327,181 @@ def test_lisa_validation_errors(sar_field, grid_gdf, grid_w):
 
 def test_lisa_tidy_returns_frame(lisa_res):
     assert lisa_res.tidy() is lisa_res.df
+
+
+# --- multiple-testing adjustment ------------------------------------------------
+
+# Benjamini & Hochberg (1995, section 4): 15 p-values; at q = 0.05 the step-up procedure
+# rejects the four smallest, and Bonferroni (0.05 / 15) only the three smallest.
+BH_P = np.array(
+    [0.0001, 0.0004, 0.0019, 0.0095, 0.0201, 0.0278, 0.0298, 0.0344, 0.0459,
+     0.3240, 0.4262, 0.5719, 0.6528, 0.7590, 1.0000]
+)  # fmt: skip
+
+
+def test_fdr_adjustment_reproduces_benjamini_hochberg():
+    from geometrics.dependence import _adjust_pvalues
+
+    adj = _adjust_pvalues(BH_P, "fdr")
+    assert int((adj < 0.05).sum()) == 4
+    assert adj[3] == pytest.approx(0.0095 * 15 / 4, abs=1e-15)  # = 0.035625
+    assert adj[4] == pytest.approx(min(0.0201 * 15 / 5, 0.0459 * 15 / 9))  # step-up
+    assert (np.diff(adj) >= 0).all() and adj.max() <= 1.0
+    # Order-free: shuffling the inputs shuffles the adjusted values the same way.
+    order = np.random.default_rng(3).permutation(len(BH_P))
+    np.testing.assert_allclose(_adjust_pvalues(BH_P[order], "fdr"), adj[order])
+
+
+def test_fdr_adjustment_matches_statsmodels():
+    multitest = pytest.importorskip("statsmodels.stats.multitest")
+    from geometrics.dependence import _adjust_pvalues
+
+    p = np.random.default_rng(7).uniform(size=200) ** 3
+    p[:5] = p[5]  # ties
+    expected = multitest.multipletests(p, method="fdr_bh")[1]
+    np.testing.assert_allclose(_adjust_pvalues(p, "fdr"), expected, atol=1e-12)
+
+
+def test_bonferroni_adjustment():
+    from geometrics.dependence import _adjust_pvalues
+
+    adj = _adjust_pvalues(BH_P, "bonferroni")
+    assert int((adj < 0.05).sum()) == 3
+    np.testing.assert_allclose(adj, np.minimum(BH_P * 15, 1.0))
+    np.testing.assert_array_equal(_adjust_pvalues(BH_P, None), BH_P)
+
+
+@pytest.mark.parametrize("adjust", ["fdr", "FDR", "bonferroni"])
+def test_adjusted_clusters_are_a_subset(
+    sar_field, grid_gdf, attached_w, lisa_res, adjust
+):
+    res = explore_lisa_cluster_map(
+        sar_field,
+        "y",
+        gdf=grid_gdf,
+        w=attached_w,
+        entity="unit",
+        permutations=9999,  # Bonferroni needs p_sim < 0.05 / 64
+        adjust=adjust,
+        tiles=None,
+    )
+    df = res.df
+    assert res.adjust == adjust.lower()
+    assert (df["p_adj"] >= df["p_sim"] - 1e-15).all()
+    sig = df["p_adj"] < res.alpha
+    assert (df.loc[~sig, "cluster"] == "Not significant").all()
+    unadjusted = df["p_sim"] < res.alpha
+    assert not (sig & ~unadjusted).any()  # adjusting only removes clusters
+    assert res.n_ns >= int((~unadjusted).sum())
+    label = {"fdr": "FDR-adjusted p", "bonferroni": "Bonferroni p"}[adjust.lower()]
+    assert label in res.fig_map.layout.title.subtitle.text  # names the rule
+    assert label in res.fig.layout.title.subtitle.text
+    text = res.interpret()
+    assert ("Benjamini-Hochberg" if adjust.lower() == "fdr" else "Bonferroni") in text
+    assert "causes" not in text and "effect of" not in text
+
+
+def test_bonferroni_that_cannot_reach_alpha_warns(sar_field, grid_gdf, attached_w):
+    with pytest.warns(GeometricsWarning, match="permutations >= 1280"):
+        res = explore_lisa_cluster_map(
+            sar_field,
+            "y",
+            gdf=grid_gdf,
+            w=attached_w,
+            entity="unit",
+            permutations=999,  # 64 / 1000 = 0.064 >= 0.05
+            adjust="bonferroni",
+            tiles=None,
+        )
+    assert res.n_ns == 64
+    assert any("smallest attainable" in note for note in res.notes)
+
+
+def test_unadjusted_interpret_points_to_fdr(lisa_res):
+    text = lisa_res.interpret()
+    assert "without a multiple-testing adjustment" in text
+    assert 'adjust="fdr"' in text
+
+
+def test_bad_adjust_and_panels_raise(sar_field, grid_gdf, attached_w):
+    kw = dict(gdf=grid_gdf, w=attached_w, entity="unit", tiles=None)
+    with pytest.raises(ValueError, match="adjust must be"):
+        explore_lisa_cluster_map(sar_field, "y", adjust="holm", **kw)
+    with pytest.raises(ValueError, match="panels must be"):
+        explore_lisa_cluster_map(sar_field, "y", panels="table", **kw)
+
+
+# --- the linked scatter + map figure --------------------------------------------
+
+
+def test_linked_figure_shares_one_legend(lisa_res):
+    fig = lisa_res.fig
+    scatter = [t for t in fig.data if isinstance(t, go.Scatter)]
+    polygons = [t for t in fig.data if isinstance(t, go.Choropleth)]
+    assert len(fig.data) == len(lisa_res.fig_scatter.data) + len(lisa_res.fig_map.data)
+    assert [t.name for t in polygons] == list(CANONICAL)
+    for trace in polygons:
+        assert trace.legendgroup == trace.name and trace.showlegend is False
+    markers = [t for t in scatter if t.mode == "markers"]
+    assert [t.legendgroup for t in markers] == list(CANONICAL)
+    assert all(t.showlegend for t in markers)
+    assert fig.layout.legend.orientation == "h"
+    assert fig.layout.legend.title.text == "Cluster (p < 0.05)"
+    assert fig.layout.geo.domain.x[0] > 0.4  # vector map: a geo subplot on the right
+    assert fig.layout.title.text.startswith("LISA: y (2020)")
+    assert any(a.xref == "x domain" for a in fig.layout.annotations)  # Moran's I box
+
+
+def test_linked_figure_leaves_the_single_figures_untouched(lisa_res):
+    for trace in lisa_res.fig_map.data:
+        assert trace.showlegend is True and trace.legendgroup is None
+    assert lisa_res.fig_map.layout.title.text.startswith("LISA clusters: y")
+    assert all(t.legendgroup is None for t in lisa_res.fig_scatter.data)
+
+
+def test_linked_tiled_map_is_a_map_subplot_zoomed_to_fit(
+    lisa_res, sar_field, grid_gdf, attached_w
+):
+    res = explore_lisa_cluster_map(
+        sar_field, "y", gdf=grid_gdf, w=attached_w, entity="unit"
+    )
+    assert any(isinstance(t, go.Choroplethmap) for t in res.fig.data)
+    assert res.fig.layout.map.domain.x[0] > 0.4
+    assert res.fig.layout.map.zoom > 0
+    assert res.fig.layout.height == 650
+
+
+@pytest.mark.parametrize(
+    ("panels", "attr"), [("map", "fig_map"), ("scatter", "fig_scatter")]
+)
+def test_panels_selects_one_figure(sar_field, grid_gdf, attached_w, panels, attr):
+    res = explore_lisa_cluster_map(
+        sar_field,
+        "y",
+        gdf=grid_gdf,
+        w=attached_w,
+        entity="unit",
+        panels=panels,
+        tiles=None,
+        title="Custom",
+    )
+    assert res.fig is getattr(res, attr)
+    if panels == "map":
+        assert res.fig.layout.title.text.startswith("Custom")
+
+
+def test_dark_not_significant_is_slate_in_both_panels(sar_field, grid_gdf, attached_w):
+    res = explore_lisa_cluster_map(
+        sar_field, "y", gdf=grid_gdf, w=attached_w, entity="unit", theme="dark"
+    )
+    ns = [t for t in res.fig.data if t.name == "Not significant"]
+    assert len(ns) == 2
+    colors = {
+        t.marker.color if isinstance(t, go.Scatter) else t.colorscale[0][1] for t in ns
+    }
+    assert colors == {"#3b4a63"}
+    assert res.fig.layout.map.style == "carto-darkmatter"
+    assert res.fig.layout.template.layout.paper_bgcolor == "#0f2140"
 
 
 # ---------------------------------------------------------------------------

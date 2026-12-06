@@ -36,12 +36,13 @@ from plotly.subplots import make_subplots
 from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._labels import resolve_label
 from geometrics._panel import resolve_panel
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import apply_default_layout, color_for, style_gt, themed
 from geometrics._types import InequalityOverTimeResult, TheilDecompositionResult
 from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 from geometrics.weights import _default_weights, _describe_w
 
@@ -185,7 +186,7 @@ def _drop_var_missing(
             f"{func}: dropped {n_missing} of {len(work)} row(s) with missing values "
             f"in {cols} (complete cases per period)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
         work = work.dropna(subset=cols)
     return work
@@ -306,11 +307,17 @@ def _inequality_fig(
                 secondary_y=secondary[name] if use_secondary else None,
             )
 
-    primary = [_MEASURE_LABELS.get(s, s) for s in series if not secondary[s]]
-    fig.update_yaxes(title_text=", ".join(primary), secondary_y=False)
+    def _axis_title(names: list[str]) -> str:
+        # one measure: its name; several: the legend names them (listing them all
+        # overflows the axis)
+        labels = [_MEASURE_LABELS.get(n, n) for n in names]
+        return labels[0] if len(labels) == 1 else "Inequality index"
+
+    primary = [s for s in series if not secondary[s]]
+    fig.update_yaxes(title_text=_axis_title(primary), secondary_y=False)
     if use_secondary:
-        second = [_MEASURE_LABELS.get(s, s) for s in series if secondary[s]]
-        fig.update_yaxes(title_text=", ".join(second), secondary_y=True)
+        second = [s for s in series if secondary[s]]
+        fig.update_yaxes(title_text=_axis_title(second), secondary_y=True)
     apply_default_layout(
         fig,
         title=title
@@ -382,7 +389,7 @@ def _inequality_summary_and_gt(
     if w_spec is not None:
         subtitle += f" — W: {w_spec}"
     gt = (
-        GT(disp, rowname_col="Measure")
+        style_gt(GT(disp, rowname_col="Measure"))
         .tab_header(title=f"Inequality trends: {var_label}", subtitle=subtitle)
         .tab_source_note(
             "Trend = OLS slope of ln(measure) on time with HC1 standard errors. A "
@@ -393,6 +400,7 @@ def _inequality_summary_and_gt(
     return summary, gt
 
 
+@themed
 def analyze_inequality_over_time(
     df: pd.DataFrame,
     var: str,
@@ -405,6 +413,7 @@ def analyze_inequality_over_time(
     permutations: int = 99,
     start: Any = None,
     end: Any = None,
+    theme: str | None = None,
     title: str | None = None,
 ) -> InequalityOverTimeResult:
     """Track cross-sectional inequality measures over time and test their trend.
@@ -453,6 +462,9 @@ def analyze_inequality_over_time(
     start, end
         Optional first and last period to include (inclusive, on the scale of the
         time column). Default to the full range.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the figure.
 
@@ -483,28 +495,6 @@ def analyze_inequality_over_time(
     ``Gini_Spatial`` draws permutations from NumPy's global RNG and has no seed
     parameter, so the global seed is set to a fixed value (12345) at the start of
     the spatial loop to make ``gini_spatial_p`` reproducible.
-
-    Examples
-    --------
-    Inequality trend across three regions over three years:
-
-    ```python
-    import pandas as pd
-
-    from geometrics.regional_inequality import analyze_inequality_over_time
-
-    df = pd.DataFrame(
-        {
-            "region": ["A", "B", "C"] * 3,
-            "year": [2000] * 3 + [2001] * 3 + [2002] * 3,
-            "gdppc": [10.0, 20.0, 40.0, 12.0, 21.0, 38.0, 14.0, 22.0, 36.0],
-        }
-    )
-    res = analyze_inequality_over_time(
-        df, "gdppc", entity="region", time="year", measures=("gini", "theil")
-    )
-    (res.df["gini"].round(3).tolist(), bool(res.summary.loc[0, "converging"]))
-    ```
     """
     func = "analyze_inequality_over_time"
     df = ensure_dataframe(df)
@@ -570,7 +560,7 @@ def analyze_inequality_over_time(
             f"{func}: the panel is unbalanced — {len(union - common)} of "
             f"{len(union)} unit(s) are missing in some period(s)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     spatial = gdf is not None
@@ -601,7 +591,7 @@ def analyze_inequality_over_time(
                     f"{func}: {len(unmatched)} unit(s) not in the geometry were "
                     f"dropped (e.g. {_first_ids(sorted(unmatched, key=str))})"
                 )
-                warnings.warn(msg, GeometricsWarning, stacklevel=2)
+                warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
                 notes.append(msg)
                 keep &= gdf_ids
             if gdf_ids - keep:
@@ -803,7 +793,7 @@ def _theil_gt(
     if "p_between" in tab.columns:
         disp["p (between)"] = [_fmt(v, digits=3) for v in tab["p_between"]]
     gt = (
-        GT(disp, rowname_col="Period")
+        style_gt(GT(disp, rowname_col="Period"))
         .tab_header(
             title=f"Theil decomposition: {var_label}",
             subtitle=f"between / within {n_groups} {group_label} group(s)",
@@ -817,6 +807,7 @@ def _theil_gt(
     return gt
 
 
+@themed
 def analyze_theil_decomposition(
     df: pd.DataFrame,
     var: str,
@@ -826,6 +817,7 @@ def analyze_theil_decomposition(
     time: str | None = None,
     permutations: int = 0,
     seed: int = 12345,
+    theme: str | None = None,
     title: str | None = None,
 ) -> TheilDecompositionResult:
     """Decompose the Theil index between and within a group partition, per period.
@@ -861,6 +853,9 @@ def analyze_theil_decomposition(
         Seed for the permutation draws. ``TheilDSim`` has no seed parameter and
         draws from NumPy's global RNG, so ``np.random.seed(seed)`` is called once
         before the per-period loop.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the figure.
 
@@ -883,29 +878,6 @@ def analyze_theil_decomposition(
         If ``group`` varies within an entity (the offenders are named), defines
         fewer than two groups, or ``var`` has non-positive values (the offending
         entities are named).
-
-    Examples
-    --------
-    Two states with two districts each, over two years:
-
-    ```python
-    import pandas as pd
-
-    from geometrics.regional_inequality import analyze_theil_decomposition
-
-    df = pd.DataFrame(
-        {
-            "district": ["d1", "d2", "d3", "d4"] * 2,
-            "state": ["north", "north", "south", "south"] * 2,
-            "year": [2000] * 4 + [2001] * 4,
-            "income": [10.0, 12.0, 30.0, 36.0, 11.0, 13.0, 33.0, 40.0],
-        }
-    )
-    res = analyze_theil_decomposition(
-        df, "income", "state", entity="district", time="year"
-    )
-    res.df[["time", "between_share"]].round(3)
-    ```
     """
     func = "analyze_theil_decomposition"
     df = ensure_dataframe(df)

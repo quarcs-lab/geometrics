@@ -9,16 +9,28 @@ consistent across notebooks, scripts, static exports and the apps:
 * a presentation-friendly font stack and sizes (Arial/Helvetica, larger labels),
 * a registered Plotly template (``"geometrics"``) layered on ``plotly_white`` and set as the
   default, so figures are styled even when a caller forgets :func:`apply_default_layout`,
-* a high-resolution export config for crisp slide-ready PNGs (:data:`PLOTLY_CONFIG`).
+* a high-resolution export config for crisp slide-ready PNGs (:data:`PLOTLY_CONFIG`),
+* a light (default) and a dark navy **theme** (:func:`set_theme`, or ``theme=`` per call):
+  every non-data color a figure or table uses (backgrounds, text, gridlines, reference
+  lines, stat boxes, polygon edges, the "not significant" grey, map tiles) is a token of
+  the active :class:`ThemeSpec`, read through :func:`active`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import functools
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
 
 import numpy as np
 import plotly.graph_objects as go
 import plotly.io as pio
+
+if TYPE_CHECKING:
+    from great_tables import GT
 
 __all__ = [
     "COLOR_SEQUENCE",
@@ -46,6 +58,17 @@ __all__ = [
     "diverging_color",
     "get_palette",
     "set_palette",
+    "THEMES",
+    "ThemeSpec",
+    "active",
+    "get_theme",
+    "ink",
+    "lisa_colors",
+    "resolve_tiles",
+    "set_theme",
+    "style_gt",
+    "themed",
+    "use_theme",
     "LISA_COLORS",
     "CLUB_COLORS",
     "MAP_SEQUENTIAL",
@@ -194,26 +217,167 @@ PLOTLY_CONFIG: dict[str, object] = {
 }
 
 
-def _build_template(*, dark: bool = False) -> go.layout.Template:
-    """Construct a ``geometrics`` Plotly template (light by default, dark when ``dark=True``)."""
-    font_color = "#e6e6e6" if dark else "#2a2a2a"
-    # Softer gridlines with a slightly stronger zeroline reads as cleaner and more modern.
-    grid = "rgba(255,255,255,0.10)" if dark else "rgba(0,0,0,0.06)"
-    zeroline = "rgba(255,255,255,0.28)" if dark else "rgba(0,0,0,0.18)"
-    legend_bg = "rgba(0,0,0,0.35)" if dark else "rgba(255,255,255,0.6)"
-    hover_bg = "rgba(30,30,30,0.92)" if dark else "rgba(255,255,255,0.95)"
+@dataclass(frozen=True)
+class ThemeSpec:
+    """The non-data colors of one theme (light or dark).
+
+    Data encodings (the qualitative palette, continuous scales, LISA cluster colors) do
+    not change with the theme; everything around them does. ``paper``/``plot`` of
+    ``None`` leave the base template's white background in place (the light theme).
+    """
+
+    name: str
+    base_template: str
+    template_name: str
+    paper: str | None
+    plot: str | None
+    text: str
+    muted: str
+    grid: str
+    zeroline: str
+    legend_bg: str
+    hover_bg: str
+    annotation_bg: str
+    annotation_border: str
+    refline: str
+    fit_line: str
+    edge: str
+    neutral: str
+    outline: str
+    ink_rgb: str
+    band: str
+    connect_fill: str
+    connect_line: str
+    connect_edge: str
+    tiles: str
+    table_bg: str | None
+    table_head_bg: str | None
+    table_border: str | None
+
+
+#: Today's light look, byte-for-byte: tests pin these literals.
+LIGHT = ThemeSpec(
+    name="light",
+    base_template="plotly_white",
+    template_name=TEMPLATE_NAME,
+    paper=None,
+    plot=None,
+    text="#2a2a2a",
+    muted="#888",
+    grid="rgba(0,0,0,0.06)",
+    zeroline="rgba(0,0,0,0.18)",
+    legend_bg="rgba(255,255,255,0.6)",
+    hover_bg="rgba(255,255,255,0.95)",
+    annotation_bg=ANNOTATION_BG,
+    annotation_border="rgba(0,0,0,0.2)",
+    refline="rgba(0,0,0,0.35)",
+    fit_line="#2a2a2a",
+    edge="white",
+    neutral="#d3d3d3",
+    outline="black",
+    ink_rgb="0,0,0",
+    band="rgba(0,0,0,0.12)",
+    connect_fill="#e8e8e8",
+    connect_line="#ffffff",
+    connect_edge="rgba(78,121,167,0.45)",
+    tiles="carto-positron",
+    table_bg=None,
+    table_head_bg=None,
+    table_border=None,
+)
+
+#: The dark navy look of the geometrics website (navy surfaces, cyan and amber accents).
+DARK = ThemeSpec(
+    name="dark",
+    base_template="plotly_dark",
+    template_name=TEMPLATE_NAME_DARK,
+    paper="#0f2140",
+    plot="#0f2140",
+    text="#e2e8f0",
+    muted="#94a3b8",
+    grid="rgba(148,163,184,0.14)",
+    zeroline="rgba(148,163,184,0.35)",
+    legend_bg="rgba(15,33,64,0.6)",
+    hover_bg="#16294d",
+    annotation_bg="rgba(10,22,40,0.82)",
+    annotation_border="rgba(148,163,184,0.35)",
+    refline="rgba(226,232,240,0.35)",
+    fit_line="#f5b453",
+    edge="#0f2140",
+    neutral="#3b4a63",
+    outline="#e2e8f0",
+    ink_rgb="226,232,240",
+    band="rgba(226,232,240,0.10)",
+    connect_fill="#16294d",
+    connect_line="#0a1628",
+    connect_edge="rgba(56,189,248,0.45)",
+    tiles="carto-darkmatter",
+    table_bg="#0f2140",
+    table_head_bg="#16294d",
+    table_border="rgba(148,163,184,0.25)",
+)
+
+THEMES: dict[str, ThemeSpec] = {"light": LIGHT, "dark": DARK}
+
+# The process-wide theme (set_theme) and a per-call override (theme= / use_theme). The
+# override lives in a ContextVar so concurrent sessions (Streamlit threads) stay isolated.
+_ACTIVE_THEME: str = "light"
+_OVERRIDE: ContextVar[str | None] = ContextVar("geometrics_theme", default=None)
+
+
+def get_theme() -> str:
+    """Return the name of the theme new figures are drawn in (``"light"`` / ``"dark"``).
+
+    Inside a call made with ``theme=...`` this is that call's theme; otherwise the
+    process-wide theme chosen with :func:`set_theme`.
+    """
+    return _OVERRIDE.get() or _ACTIVE_THEME
+
+
+def active() -> ThemeSpec:
+    """Return the :class:`ThemeSpec` of the theme new figures are drawn in."""
+    return THEMES[get_theme()]
+
+
+def _check_theme(theme: object, func: str = "") -> str:
+    if theme not in THEMES:
+        prefix = f"{func}: " if func else ""
+        valid = ", ".join(repr(t) for t in THEMES)
+        raise ValueError(
+            f"{prefix}theme must be one of {valid} (or None); got {theme!r}"
+        )
+    return cast(str, theme)
+
+
+def _build_template(spec: ThemeSpec) -> go.layout.Template:
+    """Construct the ``geometrics`` Plotly template for ``spec`` (light or dark)."""
     axis = {
         "title": {"font": {"family": FONT_FAMILY, "size": FONT_SIZE_AXIS_TITLE}},
         "tickfont": {"family": FONT_FAMILY, "size": FONT_SIZE_TICK},
         "automargin": True,
-        "gridcolor": grid,
-        "zerolinecolor": zeroline,
+        "gridcolor": spec.grid,
+        "zerolinecolor": spec.zeroline,
         "zerolinewidth": 1,
     }
+    title: dict[str, Any] = {
+        "font": {"family": FONT_FAMILY, "size": FONT_SIZE_TITLE},
+        "x": 0.02,
+    }
+    extra: dict[str, Any] = {}
+    if spec.paper is not None:
+        # Dark only: the light template keeps plotly_white's backgrounds untouched.
+        extra = {
+            "paper_bgcolor": spec.paper,
+            "plot_bgcolor": spec.plot,
+            "geo": {"bgcolor": spec.paper, "lakecolor": spec.paper},
+            "polar": {"bgcolor": spec.plot},
+        }
+        if _supports_native_subtitle():
+            title["subtitle"] = {"font": {"color": spec.muted}}
     template = go.layout.Template()
     template.layout = go.Layout(
-        font={"family": FONT_FAMILY, "size": FONT_SIZE_BASE, "color": font_color},
-        title={"font": {"family": FONT_FAMILY, "size": FONT_SIZE_TITLE}, "x": 0.02},
+        font={"family": FONT_FAMILY, "size": FONT_SIZE_BASE, "color": spec.text},
+        title=title,
         colorway=active_colorway(),
         colorscale={
             "sequential": active_sequential_scale(),
@@ -221,24 +385,25 @@ def _build_template(*, dark: bool = False) -> go.layout.Template:
         },
         margin={"l": 70, "r": 30, "t": 72, "b": 60},
         legend={
-            "bgcolor": legend_bg,
+            "bgcolor": spec.legend_bg,
             "borderwidth": 0,
             "itemsizing": "constant",
             "font": {"family": FONT_FAMILY, "size": FONT_SIZE_LEGEND},
             "title": {"font": {"family": FONT_FAMILY, "size": FONT_SIZE_LEGEND}},
         },
         hoverlabel={
-            "bgcolor": hover_bg,
-            "bordercolor": grid,
+            "bgcolor": spec.hover_bg,
+            "bordercolor": spec.grid,
             "align": "left",
             "font": {
                 "family": FONT_FAMILY,
                 "size": FONT_SIZE_TICK,
-                "color": font_color,
+                "color": spec.text,
             },
         },
         xaxis=dict(axis),
         yaxis=dict(axis),
+        **extra,
     )
     # Shared colorbar geometry so heatmaps (correlation / missing / value) look uniform.
     template.data.heatmap = [
@@ -247,15 +412,134 @@ def _build_template(*, dark: bool = False) -> go.layout.Template:
     return template
 
 
+def _combined(spec: ThemeSpec) -> str:
+    return f"{spec.base_template}+{spec.template_name}"
+
+
+def _register_templates() -> None:
+    for spec in THEMES.values():
+        pio.templates[spec.template_name] = _build_template(spec)
+
+
+def _supports_native_subtitle() -> bool:
+    """Return ``True`` if the installed Plotly accepts ``title.subtitle`` (Plotly >= 5.22)."""
+    try:
+        go.layout.Title(subtitle={"text": "x"})
+    except (ValueError, TypeError):
+        return False
+    return True
+
+
+_NATIVE_SUBTITLE = _supports_native_subtitle()
+
 # Register the light + dark templates and make ``plotly_white + geometrics`` the process-wide
 # default so even figures that bypass ``apply_default_layout`` pick up the geometrics look.
-pio.templates[TEMPLATE_NAME] = _build_template()
-pio.templates[TEMPLATE_NAME_DARK] = _build_template(dark=True)
-pio.templates.default = f"plotly_white+{TEMPLATE_NAME}"
+_register_templates()
+pio.templates.default = _combined(LIGHT)
 
 # The combined template strings applied to every figure for belt-and-suspenders styling.
-_COMBINED_TEMPLATE = f"plotly_white+{TEMPLATE_NAME}"
-_COMBINED_TEMPLATE_DARK = f"plotly_dark+{TEMPLATE_NAME_DARK}"
+_COMBINED_TEMPLATE = _combined(LIGHT)
+_COMBINED_TEMPLATE_DARK = _combined(DARK)
+
+
+def set_theme(mode: str) -> None:
+    """Switch geometrics figures and tables between the light and the dark navy theme.
+
+    The theme is **process-global** (like :func:`set_palette`): every figure and Great
+    Tables table built afterwards uses it, and Plotly's default template follows, so
+    figures you build yourself match. One call to an ``explore_*`` / ``analyze_*``
+    function can still pick the other theme with its ``theme=`` argument.
+
+    The dark theme draws on navy surfaces with light text, dark-safe reference lines and
+    stat boxes, a slate "not significant" class on LISA maps, dark tables, and
+    ``carto-darkmatter`` tiles for maps left at ``tiles="auto"``. Data colors (palettes,
+    scales, LISA cluster colors) are the same in both themes.
+
+    Parameters
+    ----------
+    mode
+        ``"light"`` (the default look) or ``"dark"``.
+
+    Raises
+    ------
+    ValueError
+        If ``mode`` is not a known theme.
+    """
+    global _ACTIVE_THEME
+    _ACTIVE_THEME = _check_theme(mode, "set_theme")
+    pio.templates.default = _combined(THEMES[_ACTIVE_THEME])
+
+
+@contextmanager
+def use_theme(theme: str | None, *, func: str = "") -> Iterator[None]:
+    """Draw everything built inside the ``with`` block in ``theme`` (``None`` = inherit)."""
+    if theme is None:
+        yield
+        return
+    token = _OVERRIDE.set(_check_theme(theme, func))
+    try:
+        yield
+    finally:
+        _OVERRIDE.reset(token)
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def themed(fn: Callable[_P, _R]) -> Callable[_P, _R]:
+    """Apply a public function's ``theme=`` keyword to everything it builds.
+
+    ``theme`` is validated on entry (before the data checks): it is a presentation
+    setting, so a typo fails before any estimation runs.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        with use_theme(cast("str | None", kwargs.get("theme")), func=fn.__name__):
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def resolve_tiles(tiles: str | None) -> str | None:
+    """Resolve ``tiles="auto"`` to the active theme's base map (else pass through)."""
+    return active().tiles if tiles == "auto" else tiles
+
+
+def ink(alpha: float) -> str:
+    """Return the theme's foreground ink (black on light, near-white on dark) at ``alpha``."""
+    return f"rgba({active().ink_rgb},{alpha})"
+
+
+def style_gt(gt: GT) -> GT:
+    """Give a Great Tables table the active theme's surfaces (a no-op in the light theme)."""
+    spec = active()
+    if spec.table_bg is None:
+        return gt
+    border = spec.table_border
+    return gt.tab_options(
+        table_background_color=spec.table_bg,
+        table_font_color=spec.text,
+        table_font_color_light=spec.text,
+        heading_background_color=spec.table_bg,
+        column_labels_background_color=spec.table_head_bg,
+        row_group_background_color=spec.table_head_bg,
+        stub_background_color=spec.table_bg,
+        source_notes_background_color=spec.table_bg,
+        table_border_top_color=border,
+        table_border_bottom_color=border,
+        heading_border_bottom_color=border,
+        column_labels_border_top_color=border,
+        column_labels_border_bottom_color=spec.fit_line,
+        row_group_border_top_color=border,
+        row_group_border_bottom_color=border,
+        table_body_hlines_color=border,
+        table_body_border_top_color=border,
+        table_body_border_bottom_color=border,
+        stub_border_color=border,
+        source_notes_border_bottom_color=border,
+    )
 
 
 def set_palette(mode: str) -> None:
@@ -277,18 +561,6 @@ def set_palette(mode: str) -> None:
     ------
     ValueError
         If ``mode`` is not a known palette.
-
-    Examples
-    --------
-    Switch to the colorblind-safe palette, then restore the default:
-
-    ```python
-    import geometrics as gm
-
-    gm.set_palette("colorblind")  # every later figure uses the Okabe-Ito palette
-    print(gm.get_palette())
-    gm.set_palette("default")  # restore the Tableau 10 default
-    ```
     """
     global _ACTIVE_PALETTE
     if mode not in _QUALITATIVE:
@@ -298,25 +570,12 @@ def set_palette(mode: str) -> None:
     # Rebuild and re-register the templates so their baked-in colorway/colorscale reflect the
     # new palette; apply_default_layout applies these by name, so this makes the change take
     # effect for every subsequent figure.
-    pio.templates[TEMPLATE_NAME] = _build_template()
-    pio.templates[TEMPLATE_NAME_DARK] = _build_template(dark=True)
+    _register_templates()
 
 
 def get_palette() -> str:
     """Return the name of the currently active palette (``"default"`` / ``"colorblind"``)."""
     return _ACTIVE_PALETTE
-
-
-def _supports_native_subtitle() -> bool:
-    """Return ``True`` if the installed Plotly accepts ``title.subtitle`` (Plotly >= 5.22)."""
-    try:
-        go.layout.Title(subtitle={"text": "x"})
-    except (ValueError, TypeError):
-        return False
-    return True
-
-
-_NATIVE_SUBTITLE = _supports_native_subtitle()
 
 
 def _make_title(title: str | None, subtitle: str | None) -> dict:
@@ -329,14 +588,14 @@ def _make_title(title: str | None, subtitle: str | None) -> dict:
     sub_size = int(FONT_SIZE_TITLE * 0.65)
     return {
         "text": f"{text}<br>"
-        f"<span style='font-size:{sub_size}px;color:#888'>{subtitle}</span>"
+        f"<span style='font-size:{sub_size}px;color:{active().muted}'>{subtitle}</span>"
     }
 
 
 def apply_default_layout(
     fig: go.Figure,
     *,
-    dark: bool = False,
+    dark: bool | None = None,
     title: str | None = None,
     subtitle: str | None = None,
     **layout_kwargs: object,
@@ -353,7 +612,8 @@ def apply_default_layout(
     fig
         The figure to style (modified in place and returned).
     dark
-        Apply the dark template (``plotly_dark`` base) instead of the light one.
+        Force the dark (``True``) or light (``False``) template; ``None`` (default)
+        follows the active theme (:func:`set_theme` / a function's ``theme=``).
     title
         Optional main title for the figure. When both ``title`` and ``subtitle`` are
         ``None`` no title is set (the chart relies on its labelled axes, as before).
@@ -364,6 +624,8 @@ def apply_default_layout(
         Extra keyword arguments forwarded to
         :meth:`plotly.graph_objects.Figure.update_layout`.
     """
+    if dark is None:
+        dark = active().name == "dark"
     fig.update_layout(template=_COMBINED_TEMPLATE_DARK if dark else _COMBINED_TEMPLATE)
     if title is not None or subtitle is not None:
         fig.update_layout(title=_make_title(title, subtitle))
@@ -502,5 +764,12 @@ LISA_COLORS = {
 CLUB_COLORS = (
     COLOR_SEQUENCE  # clubs are ordinal-categorical; reuse the qualitative cycle
 )
+
+
+def lisa_colors() -> dict[str, str]:
+    """Return :data:`LISA_COLORS` with the active theme's "Not significant" neutral."""
+    return {**LISA_COLORS, "Not significant": active().neutral}
+
+
 MAP_SEQUENTIAL = SEQUENTIAL_SCALE
 MAP_DIVERGING = DIVERGING_SCALE

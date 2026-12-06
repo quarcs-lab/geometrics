@@ -36,6 +36,8 @@ __all__ = [
     "load_dataset",
     "get_weights",
     "run_cached",
+    "nonpositive_units",
+    "keep_positive_units",
 ]
 
 # Display name -> loader spec. "loader" is resolved from geometrics.data by name (or a
@@ -100,17 +102,22 @@ def run_cached(
     w_method: str,
     w_k: int,
     needs: tuple[str, ...] = ("df",),
+    drop_nonpositive: str | None = None,
     **kwargs: Any,
 ):
     """Run a geometrics function with cached inputs, keyed on primitives only.
 
     ``needs`` names the data arguments to inject: ``"df"`` (first positional),
-    ``"gdf"`` and/or ``"w"`` (keyword). All remaining ``kwargs`` must be hashable
-    primitives — they form the cache key together with the dataset/weights choice.
+    ``"gdf"`` and/or ``"w"`` (keyword). ``drop_nonpositive`` names a variable whose
+    zero-or-negative units are left out first (:func:`keep_positive_units`). All
+    remaining ``kwargs`` must be hashable primitives — they form the cache key
+    together with the dataset/weights choice.
     """
     import geometrics as gm
 
     gdf, df, _ = load_dataset(dataset)
+    if drop_nonpositive is not None:
+        df = keep_positive_units(df, drop_nonpositive)
     call_kwargs = dict(kwargs)
     if "gdf" in needs:
         call_kwargs["gdf"] = gdf
@@ -118,6 +125,29 @@ def run_cached(
         call_kwargs["w"] = get_weights(dataset, w_method, w_k)
     fn = getattr(gm, fn_name)
     return fn(df, **call_kwargs) if "df" in needs else fn(**call_kwargs)
+
+
+def nonpositive_units(df: pd.DataFrame, var: str, entity: str) -> list[Any]:
+    """List the units whose ``var`` is zero or negative in at least one period."""
+    return df.loc[df[var] <= 0, entity].unique().tolist()
+
+
+def keep_positive_units(df: pd.DataFrame, var: str) -> pd.DataFrame:
+    """Drop every period of the units whose ``var`` is ever zero or negative.
+
+    Log growth and log dispersion need strictly positive levels; dropping whole units
+    (not single rows) keeps the panel balanced, as the docs' convergence article does.
+    The panel declaration and labels (``df.attrs``) are kept.
+    """
+    import geometrics as gm
+
+    entity, _ = gm.resolve_panel(df, None, None)
+    bad = nonpositive_units(df, var, str(entity))
+    if not bad:
+        return df
+    out = df[~df[str(entity)].isin(bad)].copy()
+    out.attrs = dict(df.attrs)
+    return out
 
 
 @dataclass(frozen=True)

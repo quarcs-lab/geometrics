@@ -6,8 +6,8 @@ title: "Learn spatial analysis"
 <div class="try-banner">
   <p class="try-banner__title">✨ <strong>Try this page interactively</strong> — no install needed.</p>
   <div class="try-banner__actions">
-    <a class="xpd-btn xpd-btn--app" href="https://geometrics-learn.streamlit.app/" target="_blank" rel="noopener">🚀 Launch the Learn app</a>
-    <a class="xpd-btn xpd-btn--colab" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/learn.ipynb" target="_blank" rel="noopener">▶ Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-learn.streamlit.app/" target="_blank" rel="noopener">🚀 Launch the Learn app</a>
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/learn.ipynb" target="_blank" rel="noopener">Open in Colab</a>
   </div>
 </div>
 ```
@@ -39,18 +39,19 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_bolivia()
 df = gm.set_labels(df, df_dict, set_panel=True)
 
 res = gm.analyze_beta_convergence(df, "gdppc", model="ols")
-print(res.interpret())
+display(Markdown(res.interpret()))
 ```
 
 And the concept behind it, from the built-in explainer registry:
 
 ```{python}
-print(res.explain().to_markdown()[:600], "...")
+display(Markdown(res.explain().to_markdown()))
 ```
 
 ## Stage 2 — The browsable concept index
@@ -64,7 +65,7 @@ gm.list_topics()
 ```
 
 ```{python}
-print(gm.explain("spatial_autocorrelation").to_markdown())
+display(Markdown(gm.explain("spatial_autocorrelation").to_markdown()))
 ```
 
 ## Stage 3 — Sandbox: *seeing* spatial autocorrelation
@@ -82,7 +83,7 @@ strong.fig
 ```
 
 ```{python}
-print(strong.interpret())
+display(Markdown(strong.interpret()))
 ```
 
 ## Stage 4 — Sandbox: why spatial econometrics exists
@@ -97,7 +98,7 @@ omit.fig
 ```
 
 ```{python}
-print(omit.interpret())
+display(Markdown(omit.interpret()))
 ```
 
 ## Stage 5 — Sandbox: spillovers you planted, impacts recovered
@@ -112,7 +113,7 @@ spill.fig
 ```
 
 ```{python}
-print(spill.interpret())
+display(Markdown(spill.interpret()))
 ```
 
 ## Stage 6 — Sandbox: convergence at a known speed
@@ -159,7 +160,7 @@ browser — no install needed:
 
 ```{=html}
 <div class="app-row">
-  <a class="xpd-btn xpd-btn--app" href="https://geometrics-learn.streamlit.app/" target="_blank" rel="noopener">📚 Launch the Learn app</a>
+  <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-learn.streamlit.app/" target="_blank" rel="noopener">📚 Launch the Learn app</a>
 </div>
 ```
 

@@ -123,19 +123,6 @@ def set_labels(
     -------
     pandas.DataFrame
         The same ``df``, with ``df.attrs["geometrics_labels"]`` updated.
-
-    Examples
-    --------
-    Declare labels once, then explore with readable titles:
-
-    ```python
-    import pandas as pd
-
-    import geometrics as gm
-
-    df = pd.DataFrame({"region": ["A", "B"], "gini": [0.42, 0.35]})
-    df = gm.set_labels(df, {"gini": "Regional inequality (Gini)"})
-    ```
     """
     df = ensure_dataframe(df)
     if labels is not None:

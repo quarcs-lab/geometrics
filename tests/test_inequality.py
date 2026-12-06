@@ -393,3 +393,17 @@ def test_theil_result_surface_and_interpret(state_panel):
     assert "effect of" not in text
     assert text.endswith(_ASSOC_NOTE)
     assert "between" in text
+
+
+def test_axis_titles_name_one_measure_or_defer_to_the_legend(two_point_panel):
+    one = analyze_inequality_over_time(
+        two_point_panel, "y", entity="unit", time="year", measures=("gini",)
+    )
+    assert one.fig.layout.yaxis.title.text == "Gini index"
+    several = analyze_inequality_over_time(
+        two_point_panel, "y", entity="unit", time="year", measures=("gini", "theil")
+    )
+    layout = several.fig.layout.to_plotly_json()
+    titles = [v["title"]["text"] for k, v in layout.items() if k.startswith("yaxis")]
+    assert "Inequality index" in titles
+    assert all(", " not in t for t in titles)  # never a run-on list

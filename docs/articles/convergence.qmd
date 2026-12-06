@@ -3,6 +3,16 @@ title: "Beta and sigma convergence (and clubs)"
 subtitle: "Do laggards catch up, is the gap narrowing, and does everyone converge to the same place?"
 ---
 
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">✨ <strong>Run this article as a notebook</strong> — no install needed.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/convergence.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-analyze.streamlit.app/" target="_blank" rel="noopener">🧮 Analyze app</a>
+  </div>
+</div>
+```
+
 Three questions, three tools. **β-convergence** asks whether units that start behind
 grow faster (`analyze_beta_convergence`); **σ-convergence** asks whether the
 cross-sectional spread is actually narrowing (`analyze_sigma_convergence`); and when
@@ -22,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_india()
 df = gm.set_labels(df, df_dict, set_panel=True)
@@ -31,7 +42,7 @@ Every concept in the library ships a built-in explainer. Here is how
 `gm.explain` introduces the β-convergence idea:
 
 ```{python}
-print(gm.explain("beta_convergence").to_markdown()[:960], "...")
+display(Markdown(gm.explain("beta_convergence").to_markdown()))
 ```
 
 ## β-convergence, first ignoring space
@@ -59,7 +70,7 @@ print(
 ```
 
 ```{python}
-print(ols.interpret())
+display(Markdown(ols.interpret()))
 ```
 
 ## Adding controls: conditional convergence
@@ -104,7 +115,7 @@ weights. The equivalent explicit call is `model="sdm", w=w`.
 
 ```{python}
 w = gm.make_weights(geometry, method="knn", k=6, crs=None)
-spatial_args = dict(spatial=True, gdf=geometry, weights=w, n_draws=2000, **window)
+spatial_args = dict(spatial=True, gdf=geometry, w=w, n_draws=2000, **window)
 
 sdm_absolute = gm.analyze_beta_convergence(panel, "ntl_total", **spatial_args)
 sdm = gm.analyze_beta_convergence(panel, "ntl_total", controls=controls, **spatial_args)
@@ -131,9 +142,11 @@ focal[["direct", "indirect", "total", "p_direct", "p_indirect", "p_total"]].asty
 ```
 
 In this example, the total effect is about −0.017 without controls and −0.019
-with them. The indirect p-value moves from about 0.052 to 0.014. That illustrates
-how conditioning changes the fitted association; crossing the 5% threshold is
-not itself a test that the two model estimates differ.
+with them, and the indirect p-value falls from about 0.04 to about 0.01. That
+illustrates how conditioning changes the fitted association. It is not a test
+that the two estimates differ, and these impact p-values come from Monte-Carlo
+draws: they move a little with `seed=` and `n_draws=`, so a value near 0.05
+should not be read as settling which side of the line it falls on.
 
 The full table also reports the effects of the controls and includes standard
 errors and 5% significance flags:
@@ -202,7 +215,7 @@ sigma.fig
 ```
 
 ```{python}
-print(sigma.interpret())
+display(Markdown(sigma.interpret()))
 ```
 
 Both answers agree here: dimmer districts grew faster (β), *and* the distribution
@@ -241,7 +254,7 @@ clubs.fig_map
 ```
 
 ```{python}
-print(clubs.interpret())
+display(Markdown(clubs.interpret()))
 ```
 
 ## Where next

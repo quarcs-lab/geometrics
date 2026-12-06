@@ -9,26 +9,25 @@ import geopandas as gpd
 import pandas as pd
 from pandas.api import types as pdt
 
+from geometrics._warnings import (
+    GeometricsDeprecationWarning,
+    GeometricsWarning,
+    find_stack_level,
+)
+
 __all__ = [
     "ensure_dataframe",
     "ensure_geodataframe",
     "is_numeric_or_logical",
     "numeric_logical_columns",
     "GeometricsWarning",
+    "GeometricsDeprecationWarning",
+    "find_stack_level",
     "drop_missing",
     "drop_required",
     "required_columns",
     "require_columns",
 ]
-
-
-class GeometricsWarning(UserWarning):
-    """Advisory warning raised by geometrics (e.g. dropped rows, sampling).
-
-    A subclass of :class:`UserWarning`, so existing ``pytest.warns(UserWarning)``
-    callers keep matching while users can silence *only* geometrics' advisory notices
-    with ``warnings.filterwarnings("ignore", category=geometrics.GeometricsWarning)``.
-    """
 
 
 def ensure_dataframe(df: object) -> pd.DataFrame:
@@ -93,7 +92,7 @@ def drop_missing(
     subset: Sequence[str],
     *,
     func: str,
-    stacklevel: int = 3,
+    stacklevel: int | None = None,
 ) -> pd.DataFrame:
     """Drop rows with missing values in ``subset`` and warn if any were dropped.
 
@@ -111,9 +110,8 @@ def drop_missing(
     func
         Name of the public function reporting the drop (prefixed in the message).
     stacklevel
-        Stack level passed to :func:`warnings.warn` so the warning points at the
-        user's call. The default ``3`` is correct when ``drop_missing`` is called
-        directly inside a public function; pass ``4`` from a helper one frame deeper.
+        Stack level passed to :func:`warnings.warn`. The default (``None``) points the
+        warning at the first frame outside geometrics (:func:`find_stack_level`).
 
     Returns
     -------
@@ -130,7 +128,7 @@ def drop_missing(
             f"{func}: dropped {n_dropped} of {n_before} row(s) "
             f"({pct:.0%}) with missing values in {cols}",
             GeometricsWarning,
-            stacklevel=stacklevel,
+            stacklevel=find_stack_level() if stacklevel is None else stacklevel,
         )
     return out
 

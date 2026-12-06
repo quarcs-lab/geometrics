@@ -3,6 +3,16 @@ title: "The Bolivia dataset"
 subtitle: "PWT-anchored local GDP at three spatial scales, 2012-2022"
 ---
 
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">✨ <strong>Run this article as a notebook</strong> — no install needed.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/bolivia_dataset.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-explore.streamlit.app/" target="_blank" rel="noopener">🗺️ Explore app</a>
+  </div>
+</div>
+```
+
 geometrics ships a second case study: **BOL-005popAdj-PWTscaled**, a Bolivia
 subnational GDP product built from the 0.25° gridded estimates of
 Rossi-Hansberg & Zhang (2026) under their most aggressive low-density censoring
@@ -30,6 +40,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_bolivia()          # 112 provinces (ADM2)
 df = gm.set_labels(df, df_dict, set_panel=True)
@@ -87,7 +98,7 @@ sdm.fig
 ```
 
 ```{python}
-print(sdm.interpret())
+display(Markdown(sdm.interpret()))
 ```
 
 ## How much inequality lies between departments?
@@ -101,7 +112,7 @@ theil.fig
 ```
 
 ```{python}
-print(theil.interpret())
+display(Markdown(theil.interpret()))
 ```
 
 ## Down to the grid
@@ -120,6 +131,7 @@ gm.explore_choropleth_map(dfg, "ln_gdppc", gdf=gdfg, period=2022, tiles=None).fi
 And spatial structure at cell level — LISA clusters of log GDP per capita:
 
 ```{python}
+#| classes: gm-wide
 wg = gm.make_weights(gdfg)  # queen on the grid = rook + corners
 lisa = gm.explore_lisa_cluster_map(dfg, "ln_gdppc", gdf=gdfg, w=wg, period=2022)
 print(f"Moran's I = {lisa.moran_i:.2f} (p = {lisa.p_sim_global:.3f}); "

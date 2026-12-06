@@ -103,14 +103,6 @@ def explain(topic: str, *, lang: str = "en") -> Explainer:
     ------
     KeyError
         If ``topic`` is unknown; the message lists the available topics.
-
-    Examples
-    --------
-    ```python
-    from geometrics.pedagogy import explain
-
-    explain("beta_convergence").title
-    ```
     """
     key = _ALIASES.get(topic, topic)
     if key not in _TOPICS:

@@ -36,9 +36,11 @@ import plotly.graph_objects as go
 from geometrics._theme import (
     MAP_DIVERGING,
     MAP_SEQUENTIAL,
+    active,
     apply_default_layout,
     color_for,
     compact_number,
+    resolve_tiles,
 )
 from geometrics._validation import ensure_geodataframe
 
@@ -52,11 +54,13 @@ __all__ = [
     "continuous_map",
 ]
 
-# Light grey for masked / not-significant polygons (matches LISA "Not significant").
-_MASK_GREY = "#d3d3d3"
 # Maps carry their own base layer, so the plot area runs nearly edge to edge.
 _MAP_MARGIN = {"l": 10, "r": 10, "t": 60, "b": 10}
-_POLYGON_EDGE = {"color": "white", "width": 0.5}
+
+
+def _polygon_edge() -> dict[str, Any]:
+    """Thin polygon outline in the active theme's edge color (white / navy)."""
+    return {"color": active().edge, "width": 0.5}
 
 
 def _wgs84_simplified(
@@ -131,25 +135,6 @@ def geojson_interface(
     tuple of (dict, list)
         The FeatureCollection ``dict`` and the list of entity ids, in ``gdf`` row
         order.
-
-    Examples
-    --------
-    Two square cells become two identifiable features:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._mapping import geojson_interface
-
-    gdf = gpd.GeoDataFrame(
-        {"id": ["a", "b"]},
-        geometry=[box(0.0, 0.0, 1.0, 1.0), box(1.0, 0.0, 2.0, 1.0)],
-        crs="EPSG:4326",
-    )
-    fc, ids = geojson_interface(gdf, "id", simplify=None)
-    print(ids, fc["features"][0]["id"])
-    ```
     """
     g = _wgs84_simplified(gdf, entity, simplify)
     fc = dict(g.set_index(entity).__geo_interface__)
@@ -183,10 +168,53 @@ def _center_zoom(bounds: ArrayLike) -> tuple[dict[str, float], float]:
     return center, float(min(max(zoom, 0.0), 14.0))
 
 
+def _center_zoom_fit(
+    bounds: ArrayLike, *, room: tuple[float, float], pad: float = 0.1
+) -> tuple[dict[str, float], float]:
+    """Compute a MapLibre ``center`` / ``zoom`` fitting ``bounds`` into ``room`` pixels.
+
+    A web map at zoom ``z`` draws the world ``512 * 2**z`` pixels wide, so the zoom that
+    fits a span into a panel of ``room = (width, height)`` pixels follows from the span
+    in longitude and, for the height, in Web-Mercator latitude. ``pad`` zooms out by
+    that much to leave a margin (0.1 draws the units at about 93% of the binding side).
+    Used where a map shares a figure with other panels, so its view cannot be derived
+    from the whole figure's size.
+    """
+    minx, miny, maxx, maxy = (float(b) for b in np.asarray(bounds, dtype=float))
+
+    def mercator(lat: float) -> float:
+        lat = min(max(lat, -85.0), 85.0)
+        return math.degrees(math.log(math.tan(math.pi / 4.0 + math.radians(lat) / 2.0)))
+
+    low, high = mercator(miny), mercator(maxy)
+    middle = math.degrees(
+        2.0 * math.atan(math.exp(math.radians((low + high) / 2.0))) - math.pi / 2.0
+    )
+    center = {"lon": (minx + maxx) / 2.0, "lat": middle}
+    span_lon = max(maxx - minx, 1e-5)
+    span_lat = max(high - low, 1e-5)
+    width, height = room
+    zoom = (
+        min(
+            math.log2(width * 360.0 / (512.0 * span_lon)),
+            math.log2(height * 360.0 / (512.0 * span_lat)),
+        )
+        - pad
+    )
+    return center, float(min(max(zoom, 0.0), 14.0))
+
+
+def _wgs84_bounds(gdf: gpd.GeoDataFrame) -> np.ndarray:
+    """Return ``(minx, miny, maxx, maxy)`` of ``gdf`` in degrees (as-is without a CRS)."""
+    g = gdf.to_crs(4326) if gdf.crs is not None else gdf
+    return np.asarray(g.total_bounds, dtype=float)
+
+
 def _polygon_trace(
     tiles: str | None, **kwargs: Any
 ) -> go.Choroplethmap | go.Choropleth:
     """Build one choropleth trace on the backend selected by ``tiles``."""
+    tiles = resolve_tiles(tiles)
     return go.Choroplethmap(**kwargs) if tiles is not None else go.Choropleth(**kwargs)
 
 
@@ -199,6 +227,7 @@ def _finish_map(
     legend_title: str | None = None,
 ) -> go.Figure:
     """Apply the backend layout (tiles or vector geo) and the geometrics theme."""
+    tiles = resolve_tiles(tiles)
     if tiles is not None:
         center, zoom = _center_zoom(bounds)
         fig.update_layout(map={"style": tiles, "center": center, "zoom": zoom})
@@ -270,7 +299,7 @@ def classified_map(
     scheme: str | None = "fisherjenks",
     k: int = 5,
     bins: Sequence[float] | None = None,
-    tiles: str | None = "carto-positron",
+    tiles: str | None = "auto",
     title: str | None = None,
     legend_title: str | None = None,
     hover_names: Mapping[Any, str] | None = None,
@@ -299,8 +328,8 @@ def classified_map(
     bins
         Explicit upper class bounds; overrides ``scheme`` / ``k``.
     tiles
-        MapLibre base-map style (``go.Choroplethmap``) or ``None`` for the vector
-        ``go.Choropleth`` backend.
+        MapLibre base-map style (``go.Choroplethmap``); ``"auto"`` (default) picks
+        the active theme's base map, ``None`` the vector ``go.Choropleth`` backend.
     title
         Figure title.
     legend_title
@@ -315,25 +344,6 @@ def classified_map(
     tuple of (plotly.graph_objects.Figure, tuple of float)
         The themed figure and the upper class bounds actually applied (empty for a
         continuous map).
-
-    Examples
-    --------
-    Three cells in two classes:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._mapping import classified_map
-
-    gdf = gpd.GeoDataFrame(
-        {"id": ["a", "b", "c"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(3)],
-        crs="EPSG:4326",
-    )
-    fig, bins = classified_map(gdf, [1.0, 2.0, 9.0], entity="id", k=2, tiles=None)
-    print(len(fig.data), bins)
-    ```
     """
     import mapclassify
 
@@ -378,7 +388,7 @@ def classified_map(
                 showscale=False,
                 name=labels[ci],
                 showlegend=True,
-                marker={"line": dict(_POLYGON_EDGE)},
+                marker={"line": _polygon_edge()},
                 customdata=[[display[j], float(vals[j])] for j in members],
                 hovertemplate=(
                     "<b>%{customdata[0]}</b><br>"
@@ -399,7 +409,7 @@ def categorical_map(
     entity: str,
     colors: Mapping[str, str],
     category_order: Sequence[str] | None = None,
-    tiles: str | None = "carto-positron",
+    tiles: str | None = "auto",
     title: str | None = None,
     hover_names: Mapping[Any, str] | None = None,
     simplify: float | str | None = "auto",
@@ -425,8 +435,8 @@ def categorical_map(
         Legend/trace order. Categories listed here are drawn even when empty (stable
         trace counts across animation frames); default is order of first appearance.
     tiles
-        MapLibre base-map style (``go.Choroplethmap``) or ``None`` for the vector
-        ``go.Choropleth`` backend.
+        MapLibre base-map style (``go.Choroplethmap``); ``"auto"`` (default) picks
+        the active theme's base map, ``None`` the vector ``go.Choropleth`` backend.
     title
         Figure title.
     hover_names
@@ -438,31 +448,6 @@ def categorical_map(
     -------
     plotly.graph_objects.Figure
         The themed categorical map.
-
-    Examples
-    --------
-    Two categories with fixed colors:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._mapping import categorical_map
-
-    gdf = gpd.GeoDataFrame(
-        {"id": ["a", "b"]},
-        geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
-        crs="EPSG:4326",
-    )
-    fig = categorical_map(
-        gdf,
-        ["High-High", "Not significant"],
-        entity="id",
-        colors={"High-High": "#d7191c", "Not significant": "#d3d3d3"},
-        tiles=None,
-    )
-    print([trace.name for trace in fig.data])
-    ```
     """
     fc, ids, g = _geo_inputs(gdf, entity, simplify, func="categorical_map")
     labs = [str(x) for x in np.asarray(labels, dtype=object).ravel()]
@@ -491,7 +476,7 @@ def categorical_map(
                 showscale=False,
                 name=cat,
                 showlegend=True,
-                marker={"line": dict(_POLYGON_EDGE)},
+                marker={"line": _polygon_edge()},
                 customdata=[[display[j], labs[j]] for j in members],
                 hovertemplate=(
                     "<b>%{customdata[0]}</b><br>%{customdata[1]}<extra></extra>"
@@ -541,8 +526,8 @@ def continuous_map(
     mask_label
         Legend label for the masked layer.
     tiles
-        MapLibre base-map style (``go.Choroplethmap``) or ``None`` (default) for the
-        vector ``go.Choropleth`` backend.
+        MapLibre base-map style (``go.Choroplethmap``; ``"auto"`` is the active
+        theme's base map) or ``None`` (default) for the vector ``go.Choropleth`` backend.
     title
         Figure title.
     hover_names
@@ -556,32 +541,6 @@ def continuous_map(
     -------
     plotly.graph_objects.Figure
         The themed continuous map.
-
-    Examples
-    --------
-    A diverging surface with one masked cell:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._mapping import continuous_map
-
-    gdf = gpd.GeoDataFrame(
-        {"id": ["a", "b", "c"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(3)],
-        crs="EPSG:4326",
-    )
-    fig = continuous_map(
-        gdf,
-        [-1.0, 0.5, 2.0],
-        entity="id",
-        diverging=True,
-        midpoint=0.0,
-        mask=[False, True, False],
-    )
-    print([trace.name for trace in fig.data])
-    ```
     """
     fc, ids, g = _geo_inputs(gdf, entity, simplify, func="continuous_map")
     vals = _clean_values(values, len(g), func="continuous_map")
@@ -614,7 +573,7 @@ def continuous_map(
         },
         "name": value_name,
         "showlegend": False,
-        "marker": {"line": dict(_POLYGON_EDGE)},
+        "marker": {"line": _polygon_edge()},
         "customdata": [[display[j], float(vals[j])] for j in keep],
         "hovertemplate": (
             "<b>%{customdata[0]}</b><br>"
@@ -633,11 +592,11 @@ def continuous_map(
                 geojson=_subset_fc(fc, hidden_ids),
                 locations=hidden_ids,
                 z=[0] * len(hidden),
-                colorscale=[[0.0, _MASK_GREY], [1.0, _MASK_GREY]],
+                colorscale=[[0.0, active().neutral], [1.0, active().neutral]],
                 showscale=False,
                 name=mask_label,
                 showlegend=True,
-                marker={"line": dict(_POLYGON_EDGE)},
+                marker={"line": _polygon_edge()},
                 customdata=[[display[j], mask_label] for j in hidden],
                 hovertemplate=(
                     "<b>%{customdata[0]}</b><br>%{customdata[1]}<extra></extra>"

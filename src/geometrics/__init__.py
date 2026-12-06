@@ -23,7 +23,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 # Public name -> submodule that defines it. The single source of truth for lazy loading;
 # ``__getattr__`` imports the submodule on first attribute access and caches the result.
@@ -81,7 +81,8 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     "geometrics._labels": ("set_labels", "resolve_label"),
     "geometrics._roles": ("set_roles",),
     "geometrics._data_dict": ("build_data_dict",),
-    "geometrics._theme": ("set_palette", "get_palette"),
+    "geometrics._theme": ("set_palette", "get_palette", "set_theme", "get_theme"),
+    "geometrics._warnings": ("GeometricsWarning", "GeometricsDeprecationWarning"),
     "geometrics._types": (
         "ChoroplethMapResult",
         "ConnectivityMapResult",
@@ -171,9 +172,14 @@ __all__ = [
     "build_data_dict",
     "set_palette",
     "get_palette",
+    "set_theme",
+    "get_theme",
     "explain",
     "list_topics",
     "Explainer",
+    # ===== WARNINGS =====
+    "GeometricsWarning",
+    "GeometricsDeprecationWarning",
     # ===== DATA =====
     "data",
     # ===== RESULT TYPES =====
@@ -233,7 +239,7 @@ if TYPE_CHECKING:
     from geometrics._labels import resolve_label, set_labels
     from geometrics._panel import resolve_panel, set_panel
     from geometrics._roles import set_roles
-    from geometrics._theme import get_palette, set_palette
+    from geometrics._theme import get_palette, get_theme, set_palette, set_theme
     from geometrics._types import (
         BetaConvergenceResult,
         ChoroplethMapResult,
@@ -257,6 +263,7 @@ if TYPE_CHECKING:
         TheilDecompositionResult,
         WeightsRobustnessResult,
     )
+    from geometrics._warnings import GeometricsDeprecationWarning, GeometricsWarning
     from geometrics.clubs import analyze_convergence_clubs
     from geometrics.convergence import (
         analyze_beta_convergence,

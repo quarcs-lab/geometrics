@@ -7,7 +7,8 @@ Three ESDA views of spatial dependence in one variable:
   variable *is* Moran's I, so the fitted line makes the statistic visible.
 * :func:`explore_lisa_cluster_map` — Local Moran statistics (LISA) mapped as the
   GeoDa-style cluster map (High-High, Low-Low, Low-High, High-Low, Not significant),
-  alongside the cluster-colored Moran scatterplot.
+  side by side with the cluster-colored Moran scatterplot (one legend drives both),
+  optionally adjusted for multiple testing (Benjamini-Hochberg FDR or Bonferroni).
 * :func:`explore_moran_over_time` — global Moran's I recomputed period by period on a
   fixed entity set, tracking how spatial dependence evolves.
 
@@ -18,6 +19,7 @@ data rows can never fall out of order.
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
@@ -30,14 +32,16 @@ from pandas.api import types as pdt
 from geometrics._common import entity_display_map
 from geometrics._geo import _align_cross_section, _first_ids, resolve_gdf_entity
 from geometrics._labels import resolve_label
-from geometrics._mapping import categorical_map
+from geometrics._mapping import _center_zoom_fit, _wgs84_bounds, categorical_map
 from geometrics._panel import resolve_entity_name, resolve_panel
 from geometrics._theme import (
-    ANNOTATION_BG,
     LISA_COLORS,
+    active,
     annotation_corner,
     apply_default_layout,
     color_for,
+    lisa_colors,
+    themed,
 )
 from geometrics._types import (
     LisaClusterMapResult,
@@ -48,6 +52,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 from geometrics.weights import _default_weights
 
@@ -76,7 +81,35 @@ _QUADRANT_COLORS = {short: LISA_COLORS[full] for short, full in _QUADRANT_FULL.i
 # Legend/trace order of the LISA cluster map (clusters first, outliers, then grey).
 _LISA_ORDER = ("High-High", "Low-Low", "Low-High", "High-Low", "Not significant")
 
-_REFLINE = {"dash": "dash", "color": "rgba(0,0,0,0.35)", "width": 1}
+#: Multiple-testing corrections of the LISA pseudo p-values (``adjust=``).
+_ADJUSTMENTS = (None, "fdr", "bonferroni")
+#: How each correction is named in subtitles, legends and messages.
+_ADJUST_SUBTITLE = {None: "p", "fdr": "FDR-adjusted p", "bonferroni": "Bonferroni p"}
+_ADJUST_LEGEND = {None: "p", "fdr": "FDR p", "bonferroni": "Bonf. p"}
+#: What ``fig`` holds (``panels=``).
+_PANELS = ("both", "map", "scatter")
+
+# Layout of the linked scatter + map figure: the map gets a little more width.
+_PANEL_COLUMNS = (0.44, 0.56)
+_PANEL_SPACING = 0.05
+_PANEL_HEIGHT = 650
+_PANEL_MARGIN = {"l": 60, "r": 20, "t": 125, "b": 100}
+# A tiled ``map`` subplot cannot fit its bounds to the panel by itself, so its zoom is
+# computed once for the narrowest figure it is meant for, 760 px wide (the docs' wide
+# figures), where the map panel's width binds; wider pages leave room at the sides.
+_PANEL_MIN_WIDTH = 760
+_PANEL_ROOM = (
+    (_PANEL_MIN_WIDTH - _PANEL_MARGIN["l"] - _PANEL_MARGIN["r"])
+    * (1 - _PANEL_SPACING)
+    * _PANEL_COLUMNS[1],
+    _PANEL_HEIGHT - _PANEL_MARGIN["t"] - _PANEL_MARGIN["b"],
+)
+_PANEL_PAD = 0.1
+
+
+def _refline() -> dict[str, Any]:
+    """Dashed reference line (zero axes, E[I]) in the active theme's ink."""
+    return {"dash": "dash", "color": active().refline, "width": 1}
 
 
 def _w_spec(w: W) -> str:
@@ -90,6 +123,13 @@ def _w_spec(w: W) -> str:
         f"user-supplied W (mean {float(w.mean_neighbors):.2f} "
         f"neighbors{standardized}), n={w.n}"
     )
+
+
+def _period_suffix(label: str, period: Any) -> str:
+    """Return ``" (<period>)"`` for a title, or ``""`` if the label already names it."""
+    if period is None or f"({period})" in label:
+        return ""
+    return f" ({period})"
 
 
 def _validate_var(df: pd.DataFrame, var: str, *, func: str) -> None:
@@ -134,8 +174,141 @@ def _note_islands(w: W, notes: list[str], *, func: str, extra: str = "") -> None
         f"weights (e.g. {_first_ids(islands)}) — their spatial lag is zero by "
         f"convention{extra}"
     )
-    warnings.warn(msg, GeometricsWarning, stacklevel=3)
+    warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
     notes.append(msg)
+
+
+def _adjust_pvalues(p: np.ndarray, method: str | None) -> np.ndarray:
+    """Adjust p-values for multiple testing.
+
+    ``None`` returns a copy; ``"bonferroni"`` multiplies by the number of tests
+    (capped at 1); ``"fdr"`` is the Benjamini-Hochberg (1995) step-up adjustment,
+    ``min_{j >= i} p_(j) n / j`` over the ascending order statistics, capped at 1, so
+    ``adjusted < q`` rejects exactly the hypotheses the BH procedure rejects at
+    false-discovery rate ``q``.
+    """
+    p = np.asarray(p, dtype=float)
+    n = p.size
+    if method is None or n == 0:
+        return p.copy()
+    if method == "bonferroni":
+        return np.minimum(p * n, 1.0)
+    order = np.argsort(p, kind="mergesort")
+    scaled = p[order] * n / np.arange(1, n + 1)
+    stepped = np.minimum.accumulate(scaled[::-1])[::-1]
+    out = np.empty(n, dtype=float)
+    out[order] = np.minimum(stepped, 1.0)
+    return out
+
+
+def _check_attainable(
+    n: int,
+    permutations: int,
+    alpha: float,
+    adjust: str | None,
+    notes: list[str],
+    *,
+    func: str,
+) -> None:
+    """Warn when no unit can reach ``alpha`` (the permutation p-value has a floor).
+
+    The smallest pseudo p-value ``permutations`` draws can give is ``1 / (P + 1)``;
+    Bonferroni multiplies it by ``n``. (Benjamini-Hochberg can return the floor itself
+    when every unit attains it, so it fails only where the raw test fails.)
+    """
+    factor = n if adjust == "bonferroni" else 1
+    floor = factor / (permutations + 1)
+    if floor < alpha:
+        return
+    needed = max(math.floor(factor / alpha), permutations + 1)
+    while factor / (needed + 1) >= alpha:
+        needed += 1
+    msg = (
+        f"{func}: with {permutations} permutations the smallest attainable "
+        f"{_ADJUST_SUBTITLE[adjust]}-value is {floor:.3g}, not below alpha = {alpha:g}, "
+        f"so no unit can be significant — use permutations >= {needed}"
+    )
+    warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
+    notes.append(msg)
+
+
+def _on_left_panel(spec: dict[str, Any]) -> dict[str, Any]:
+    """Move a shape/annotation of a one-panel figure onto the first subplot."""
+    for axis in ("x", "y"):
+        if spec.get(f"{axis}ref") == "paper":
+            spec[f"{axis}ref"] = f"{axis} domain"
+    return spec
+
+
+def _lisa_panels(
+    fig_scatter: go.Figure,
+    fig_map: go.Figure,
+    *,
+    title: str,
+    subtitle: str,
+    legend_title: str,
+    bounds: np.ndarray,
+) -> go.Figure:
+    """Lay the Moran scatterplot (left) and the cluster map (right) out as one figure.
+
+    Each cluster's points and polygons share a ``legendgroup`` and only the scatter
+    entries are listed, so one legend click shows or hides a cluster in both panels.
+    The scatter's reference lines and statistics box move into the left panel. Tiled
+    maps become a ``map`` subplot zoomed to fit the panel; vector maps a ``geo``
+    subplot fitted to the locations. The input figures are left untouched (their
+    traces are copied).
+    """
+    from plotly.subplots import make_subplots
+
+    tiled = any(isinstance(trace, go.Choroplethmap) for trace in fig_map.data)
+    fig = make_subplots(
+        rows=1,
+        cols=2,
+        specs=[[{"type": "xy"}, {"type": "map" if tiled else "geo"}]],
+        column_widths=list(_PANEL_COLUMNS),
+        horizontal_spacing=_PANEL_SPACING,
+        subplot_titles=("Moran scatterplot", "Cluster map"),
+    )
+    for trace in go.Figure(fig_scatter).data:
+        if trace.mode == "markers":
+            trace.update(legendgroup=trace.name, showlegend=True)
+        fig.add_trace(trace, row=1, col=1)
+    for trace in go.Figure(fig_map).data:
+        trace.update(legendgroup=trace.name, showlegend=False)
+        fig.add_trace(trace, row=1, col=2)
+    for shape in fig_scatter.layout.shapes:
+        fig.add_shape(_on_left_panel(shape.to_plotly_json()))
+    for note in fig_scatter.layout.annotations:
+        fig.add_annotation(_on_left_panel(note.to_plotly_json()))
+    # Short axis titles: the figure title names the variable and the panel is narrow.
+    fig.update_xaxes(title_text="Value (z-score)", row=1, col=1)
+    fig.update_yaxes(title_text="Spatial lag (z-score)", row=1, col=1)
+    if tiled:
+        center, zoom = _center_zoom_fit(bounds, room=_PANEL_ROOM, pad=_PANEL_PAD)
+        fig.update_layout(
+            map={"style": fig_map.layout.map.style, "center": center, "zoom": zoom}
+        )
+    else:
+        fig.update_geos(visible=False, fitbounds="locations")
+    apply_default_layout(
+        fig,
+        title=title,
+        subtitle=subtitle,
+        height=_PANEL_HEIGHT,
+        # A fixed entry width: Plotly's own measure clips the last horizontal entry.
+        legend={
+            "orientation": "h",
+            "x": 0.5,
+            "xanchor": "center",
+            "y": -0.14,
+            "yanchor": "top",
+            "entrywidth": 108,
+            "entrywidthmode": "pixels",
+            "title": {"text": legend_title, "side": "left"},
+        },
+        margin=dict(_PANEL_MARGIN),
+    )
+    return fig
 
 
 def _quadrant_codes(z: np.ndarray, lag: np.ndarray) -> np.ndarray:
@@ -184,7 +357,7 @@ def _moran_scatter(
                 marker={
                     "color": colors.get(cat, color_for(0)),
                     "size": 9,
-                    "line": {"color": "white", "width": 0.5},
+                    "line": {"color": active().edge, "width": 0.5},
                 },
                 customdata=[
                     [display[i], float(z[i]), float(lag[i]), cat] for i in members
@@ -204,14 +377,14 @@ def _moran_scatter(
             x=xs,
             y=intercept + slope * xs,
             mode="lines",
-            line={"color": "#2a2a2a", "width": 2},
+            line={"color": active().fit_line, "width": 2},
             name="OLS fit",
             hoverinfo="skip",
             showlegend=False,
         )
     )
-    fig.add_hline(y=0.0, line=dict(_REFLINE))
-    fig.add_vline(x=0.0, line=dict(_REFLINE))
+    fig.add_hline(y=0.0, line=_refline())
+    fig.add_vline(x=0.0, line=_refline())
     # Include the fit-line endpoints so the stat box avoids the regression line too, not
     # just the point cloud (otherwise it lands where the line runs to a corner).
     fit_ys = intercept + slope * xs
@@ -226,8 +399,8 @@ def _moran_scatter(
             f"E[I] = {expected_i:.3f}<br>"
             f"p (perm) = {p_sim:.3f}"
         ),
-        bgcolor=ANNOTATION_BG,
-        bordercolor="rgba(0,0,0,0.2)",
+        bgcolor=active().annotation_bg,
+        bordercolor=active().annotation_border,
         borderwidth=1,
         **corner,
     )
@@ -242,6 +415,7 @@ def _moran_scatter(
     return fig
 
 
+@themed
 def explore_moran_plot(
     df: pd.DataFrame,
     var: str,
@@ -253,6 +427,7 @@ def explore_moran_plot(
     time: str | None = None,
     permutations: int = 999,
     seed: int | None = 12345,
+    theme: str | None = None,
     title: str | None = None,
 ) -> MoranPlotResult:
     """Draw the Moran scatterplot and test global spatial autocorrelation in ``var``.
@@ -292,6 +467,9 @@ def explore_moran_plot(
         ``None`` geometrics calls ``numpy.random.seed(seed)`` immediately before the
         test to make ``p_sim`` reproducible. Pass ``None`` to leave the global state
         untouched.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to ``"Moran scatterplot: <label> (<period>)"``.
 
@@ -302,30 +480,6 @@ def explore_moran_plot(
         ``lag``, ``quadrant``), the quadrant-colored scatter ``fig``, the global
         Moran scalars (``moran_i``, ``expected_i``, ``p_sim``, ``z_sim``) and
         ``w_spec``.
-
-    Examples
-    --------
-    Moran's I on a four-cell strip where value increases smoothly west to east:
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.dependence import explore_moran_plot
-    from geometrics.weights import make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["a", "b", "c", "d"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(4)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame({"region": ["a", "b", "c", "d"], "gdppc": [1.0, 2.0, 3.0, 4.0]})
-    res = explore_moran_plot(
-        df, "gdppc", gdf=gdf, w=make_weights(gdf), entity="region", permutations=99
-    )
-    print(res.df["quadrant"].tolist(), round(res.moran_i, 3))
-    ```
     """
     func = "explore_moran_plot"
     df = ensure_dataframe(df)
@@ -385,8 +539,8 @@ def explore_moran_plot(
     w_spec = _w_spec(w_aligned)
     var_label = resolve_label(df, var)
     if title is None:
-        title = f"Moran scatterplot: {var_label}" + (
-            f" ({resolved_period})" if resolved_period is not None else ""
+        title = f"Moran scatterplot: {var_label}" + _period_suffix(
+            var_label, resolved_period
         )
     fig = _moran_scatter(
         z=z,
@@ -418,6 +572,7 @@ def explore_moran_plot(
     )
 
 
+@themed
 def explore_lisa_cluster_map(
     df: pd.DataFrame,
     var: str,
@@ -430,19 +585,25 @@ def explore_lisa_cluster_map(
     permutations: int = 999,
     seed: int | None = 12345,
     alpha: float = 0.05,
-    tiles: str | None = "carto-positron",
+    adjust: str | None = None,
+    panels: str = "both",
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> LisaClusterMapResult:
-    """Map local Moran (LISA) clusters of ``var`` and the matching Moran scatterplot.
+    """Map local Moran (LISA) clusters of ``var`` beside the matching Moran scatterplot.
 
     :class:`esda.moran.Moran_Local` assigns each entity a scatter quadrant (via its
-    ``q``: 1=HH, 2=LH, 3=LL, 4=HL) and a permutation pseudo p-value; entities with
-    ``p_sim < alpha`` receive their quadrant's cluster label (High-High hot spots,
-    Low-Low cold spots, Low-High / High-Low spatial outliers) and everything else is
-    ``"Not significant"``. The cluster map uses the ecosystem-fixed LISA colors
-    (GeoDa / splot convention); ``fig_scatter`` is the same Moran scatter as
-    :func:`explore_moran_plot`, colored by cluster. Global Moran's I accompanies the
-    local statistics (``moran_i``, ``p_sim_global``).
+    ``q``: 1=HH, 2=LH, 3=LL, 4=HL) and a permutation pseudo p-value ``p_sim``.
+    ``adjust`` optionally corrects those p-values for testing every entity at once
+    (``p_adj``); entities with ``p_adj < alpha`` receive their quadrant's cluster label
+    (High-High hot spots, Low-Low cold spots, Low-High / High-Low spatial outliers) and
+    everything else is ``"Not significant"``. The cluster map uses the ecosystem-fixed
+    LISA colors (GeoDa / splot convention); the scatter is the same Moran scatter as
+    :func:`explore_moran_plot`, colored by cluster. By default ``fig`` shows the two
+    side by side, linked through one legend: clicking a cluster type shows or hides it
+    in both panels. Global Moran's I accompanies the local statistics (``moran_i``,
+    ``p_sim_global``).
 
     Parameters
     ----------
@@ -471,46 +632,50 @@ def explore_lisa_cluster_map(
         is set immediately before it (see :func:`explore_moran_plot`). ``None``
         leaves the random state untouched.
     alpha
-        Significance level masking the cluster labels (``p_sim < alpha``).
+        Significance level masking the cluster labels (``p_adj < alpha``).
+    adjust
+        Multiple-testing correction of the local pseudo p-values: ``None`` (default;
+        ``p_adj`` equals ``p_sim``), ``"fdr"`` (Benjamini-Hochberg: bounds the
+        expected share of false clusters among those flagged at ``alpha``) or
+        ``"bonferroni"`` (bounds the chance of any false cluster; very
+        conservative, and with ``permutations`` draws no unit can get below
+        ``n / (permutations + 1)``, which warns when that is not below ``alpha``).
+    panels
+        What ``fig`` holds: ``"both"`` (default; the scatterplot and the cluster map
+        side by side, sharing one legend), ``"map"`` (the cluster map alone, as
+        ``fig_map``) or ``"scatter"`` (the scatterplot alone, as ``fig_scatter``).
+        ``fig_map`` and ``fig_scatter`` are always returned.
     tiles
-        MapLibre base-map style for the cluster map (default ``"carto-positron"``)
-        or ``None`` for the vector backend (deterministic PNG export).
+        MapLibre base-map style for the cluster map: ``"auto"`` (default) uses the
+        active theme's base map (``"carto-positron"`` light, ``"carto-darkmatter"``
+        dark), any other name picks that style, and ``None`` draws the vector backend
+        (deterministic PNG export).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
-        Cluster-map title. Defaults to ``"LISA clusters: <label> (<period>)"``; the
-        scatter always uses its own composed title.
+        Title of ``fig``. Defaults to ``"LISA: <label> (<period>)"`` for the linked
+        figure and ``"LISA clusters: <label> (<period>)"`` for the map; the scatter
+        always uses its own composed title.
 
     Returns
     -------
     LisaClusterMapResult
         Frozen result with the per-entity frame (``entity``, standardized ``value``,
-        ``lag``, ``local_i``, ``quadrant``, ``p_sim``, ``cluster``), the cluster map
-        ``fig``, the cluster-colored ``fig_scatter``, the global test scalars, the
-        per-class counts and ``w_spec``.
+        ``lag``, ``local_i``, ``quadrant``, ``p_sim``, ``p_adj``, ``cluster``), the
+        ``fig`` chosen by ``panels``, the cluster map ``fig_map``, the
+        cluster-colored ``fig_scatter``, the global test scalars, the per-class
+        counts, ``adjust`` and ``w_spec``.
 
-    Examples
-    --------
-    LISA on a four-cell strip (tiny n, so nothing is significant at 5%):
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.dependence import explore_lisa_cluster_map
-    from geometrics.weights import make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["a", "b", "c", "d"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(4)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame({"region": ["a", "b", "c", "d"], "gdppc": [1.0, 2.0, 3.0, 4.0]})
-    res = explore_lisa_cluster_map(
-        df, "gdppc", gdf=gdf, w=make_weights(gdf), entity="region",
-        permutations=99, tiles=None,
-    )
-    print(res.df["cluster"].tolist())
-    ```
+    Raises
+    ------
+    KeyError
+        If ``var`` is not a column of ``df``.
+    TypeError
+        If ``var`` is not numeric.
+    ValueError
+        For ``permutations < 1``, ``alpha`` outside (0, 1), an unknown ``adjust`` or
+        ``panels``, or too few / constant observations.
     """
     func = "explore_lisa_cluster_map"
     df = ensure_dataframe(df)
@@ -521,6 +686,17 @@ def explore_lisa_cluster_map(
     _validate_permutations(permutations, func=func)
     if not 0.0 < float(alpha) < 1.0:
         raise ValueError(f"{func}: alpha needs to be in (0, 1), got {alpha!r}")
+    if isinstance(adjust, str):
+        adjust = adjust.lower()
+    if adjust not in _ADJUSTMENTS:
+        raise ValueError(
+            f"{func}: adjust must be None, 'fdr' or 'bonferroni'; got {adjust!r}"
+        )
+    if panels not in _PANELS:
+        raise ValueError(
+            f"{func}: panels must be one of {', '.join(map(repr, _PANELS))}; "
+            f"got {panels!r}"
+        )
 
     notes: list[str] = []
     if w is None:
@@ -544,6 +720,9 @@ def explore_lisa_cluster_map(
     resolved_period = info.get("period")
     notes.extend(str(n) for n in info.get("notes") or ())
     _note_islands(w_aligned, notes, func=func)
+    _check_attainable(
+        len(cross), int(permutations), float(alpha), adjust, notes, func=func
+    )
 
     from esda.moran import Moran, Moran_Local
 
@@ -563,9 +742,10 @@ def explore_lisa_cluster_map(
     quad_codes = np.asarray(lisa.q, dtype=int)
     quadrant = [_QUADRANT_SHORT[int(q)] for q in quad_codes]
     p_sim = np.asarray(lisa.p_sim, dtype=float)
+    p_adj = _adjust_pvalues(p_sim, adjust)
     cluster = [
         _QUADRANT_FULL[qs] if p < float(alpha) else "Not significant"
-        for qs, p in zip(quadrant, p_sim, strict=True)
+        for qs, p in zip(quadrant, p_adj, strict=True)
     ]
     counts = {label: cluster.count(label) for label in _LISA_ORDER}
 
@@ -582,34 +762,34 @@ def explore_lisa_cluster_map(
             "local_i": np.asarray(lisa.Is, dtype=float),
             "quadrant": quadrant,
             "p_sim": p_sim,
+            "p_adj": p_adj,
             "cluster": cluster,
         }
     )
     w_spec = _w_spec(w_aligned)
     var_label = resolve_label(df, var)
-    when = f" ({resolved_period})" if resolved_period is not None else ""
-    if title is None:
-        title = f"LISA clusters: {var_label}{when}"
-    fig = categorical_map(
+    when = _period_suffix(var_label, resolved_period)
+    rule = f"{_ADJUST_SUBTITLE[adjust]} < {float(alpha):g}"
+    subtitle = f"{w_spec}; {rule} on {int(permutations)} permutations"
+    map_title = f"LISA clusters: {var_label}{when}"
+    if title is not None and panels == "map":
+        map_title = title
+    fig_map = categorical_map(
         cross,
         cluster,
         entity=gdf_entity,
-        colors=LISA_COLORS,
+        colors=lisa_colors(),
         category_order=list(_LISA_ORDER),
         tiles=tiles,
         hover_names=display_map,
     )
-    apply_default_layout(
-        fig,
-        title=title,
-        subtitle=f"{w_spec}; p < {float(alpha):g} on {int(permutations)} permutations",
-    )
+    apply_default_layout(fig_map, title=map_title, subtitle=subtitle)
     fig_scatter = _moran_scatter(
         z=z,
         lag=lag,
         labels=cluster,
         categories=_LISA_ORDER,
-        colors=LISA_COLORS,
+        colors=lisa_colors(),
         display=display,
         moran_i=float(mi.I),
         expected_i=float(mi.EI),
@@ -619,10 +799,27 @@ def explore_lisa_cluster_map(
         title=f"Moran scatterplot: {var_label}{when}",
         legend_title="Cluster",
     )
+    legend_title = f"Cluster ({_ADJUST_LEGEND[adjust]} < {float(alpha):g})"
+    fig_scatter.update_layout(legend_title_text=legend_title)
+    fig_map.update_layout(legend_title_text=legend_title)
+    if panels == "map":
+        fig = fig_map
+    elif panels == "scatter":
+        fig = fig_scatter
+    else:
+        fig = _lisa_panels(
+            fig_scatter,
+            fig_map,
+            title=title if title is not None else f"LISA: {var_label}{when}",
+            subtitle=subtitle,
+            legend_title=legend_title,
+            bounds=_wgs84_bounds(cross),
+        )
     return LisaClusterMapResult(
         df=tidy,
         fig=fig,
         fig_scatter=fig_scatter,
+        fig_map=fig_map,
         moran_i=float(mi.I),
         p_sim_global=float(mi.p_sim),
         alpha=float(alpha),
@@ -635,10 +832,12 @@ def explore_lisa_cluster_map(
         var=var,
         period=resolved_period,
         w_spec=w_spec,
+        adjust=adjust,
         notes=tuple(notes),
     )
 
 
+@themed
 def explore_moran_over_time(
     df: pd.DataFrame,
     var: str,
@@ -649,6 +848,7 @@ def explore_moran_over_time(
     time: str | None = None,
     permutations: int = 999,
     seed: int | None = 12345,
+    theme: str | None = None,
     title: str | None = None,
 ) -> MoranOverTimeResult:
     """Track global Moran's I in ``var`` period by period on a fixed entity set.
@@ -685,6 +885,9 @@ def explore_moran_over_time(
         *each* period's test — every period's p-value is then reproducible on its
         own, independent of which other periods are present. ``None`` leaves the
         random state untouched.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to ``"Global Moran's I over time: <label>"``.
 
@@ -695,37 +898,6 @@ def explore_moran_over_time(
         ``p_sim``, ``n_obs``), the line-and-marker ``fig`` (filled markers flag
         ``p_sim < 0.05``; the dashed line marks E[I] under spatial randomness) and
         ``w_spec``.
-
-    Examples
-    --------
-    Two periods on a four-cell strip with a smooth west-east gradient:
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.dependence import explore_moran_over_time
-    from geometrics.weights import make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["a", "b", "c", "d"]},
-        geometry=[box(i, 0, i + 1, 1) for i in range(4)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame(
-        {
-            "region": ["a", "b", "c", "d"] * 2,
-            "year": [2000] * 4 + [2010] * 4,
-            "gdppc": [1.0, 2.0, 3.0, 4.0, 1.5, 2.5, 3.5, 4.5],
-        }
-    )
-    res = explore_moran_over_time(
-        df, "gdppc", gdf=gdf, w=make_weights(gdf), entity="region", time="year",
-        permutations=99,
-    )
-    print(res.df[["period", "n_obs"]].to_dict("list"))
-    ```
     """
     func = "explore_moran_over_time"
     df = ensure_dataframe(df)
@@ -766,7 +938,7 @@ def explore_moran_over_time(
             f"{func}: {len(extra)} df entit(ies) not in the geometry were ignored "
             f"(e.g. {_first_ids(sorted(extra, key=str))})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     wide = sub.pivot(index=entity, columns=time, values=var).reindex(index=gdf_ids)
@@ -777,7 +949,7 @@ def explore_moran_over_time(
             f"{func}: dropped {len(empty)} period(s) with no {var!r} data "
             f"({_first_ids(empty)})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
         periods = [p for p in periods if p not in set(empty)]
     if not periods:
@@ -793,7 +965,7 @@ def explore_moran_over_time(
             f"{var!r} data across all {len(periods)} period(s) — the same entity "
             "set (and weights) is reused for every period"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if len(complete) < 3:
         raise ValueError(
@@ -845,7 +1017,7 @@ def explore_moran_over_time(
             f"{func}: skipped {len(skipped)} period(s) where {var!r} has zero "
             f"variance ({_first_ids(skipped)})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if not rows:
         raise ValueError(
@@ -873,7 +1045,7 @@ def explore_moran_over_time(
                 "size": 11,
                 "color": color_for(0),
                 "symbol": ["circle" if s else "circle-open" for s in significant],
-                "line": {"color": "white", "width": 1},
+                "line": {"color": active().edge, "width": 1},
             },
             customdata=np.column_stack(
                 [
@@ -909,13 +1081,13 @@ def explore_moran_over_time(
         showarrow=False,
         text="filled markers: p (perm) < 0.05",
         font={"size": 12},
-        bgcolor=ANNOTATION_BG,
+        bgcolor=active().annotation_bg,
         **caption,
     )
     if y0 <= expected_i <= y1:
         fig.add_hline(
             y=expected_i,
-            line=dict(_REFLINE),
+            line=_refline(),
             annotation_text=f"E[I] = {expected_i:.3f}",
             annotation_position="bottom left",
         )
@@ -930,7 +1102,7 @@ def explore_moran_over_time(
             showarrow=False,
             text=f"E[I] = {expected_i:.3f} (no dependence)",
             font={"size": 12},
-            bgcolor=ANNOTATION_BG,
+            bgcolor=active().annotation_bg,
             x=ex,
             y=ey,
             xanchor="left" if ex < 0.5 else "right",

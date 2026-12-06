@@ -42,6 +42,7 @@ from pandas.api import types as pdt
 from plotly.subplots import make_subplots
 
 from geometrics._common import entity_display_map
+from geometrics._deprecation import renamed_kwargs
 from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._impacts import (
     analytic_slx_impacts,
@@ -53,16 +54,19 @@ from geometrics._labels import resolve_label
 from geometrics._mapping import classified_map
 from geometrics._panel import resolve_entity_name, resolve_panel, set_panel
 from geometrics._theme import (
-    ANNOTATION_BG,
+    active,
     annotation_corner,
     apply_default_layout,
     color_for,
+    style_gt,
+    themed,
 )
 from geometrics._types import BetaConvergenceResult, SigmaConvergenceResult
 from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -259,26 +263,6 @@ def growth_cross_section(
     ValueError
         If the window is empty or inverted, no unit spans it, or ``var`` has
         non-positive endpoint values (the log is undefined).
-
-    Examples
-    --------
-    Two units over a 10-period window; the low-income unit grows faster:
-
-    ```python
-    import pandas as pd
-
-    from geometrics.convergence import growth_cross_section
-
-    df = pd.DataFrame(
-        {
-            "region": ["A", "A", "B", "B"],
-            "year": [2000, 2010, 2000, 2010],
-            "gdppc": [1000.0, 2000.0, 4000.0, 5000.0],
-        }
-    )
-    cs = growth_cross_section(df, "gdppc", entity="region", time="year")
-    cs[["region", "initial", "final", "growth"]]
-    ```
     """
     df = ensure_dataframe(df)
     controls = _as_list(controls)
@@ -302,7 +286,7 @@ def growth_cross_section(
             f"growth_cross_section: found {n_dup} duplicate ({entity!r}, {time!r}) "
             "row(s); the first non-missing value of each is used",
             GeometricsWarning,
-            stacklevel=2,
+            stacklevel=find_stack_level(),
         )
 
     cs, _horizon, _t0, _t1 = _cross_section(
@@ -445,7 +429,7 @@ def _scatter_fig(
                 x=np.concatenate([xs, xs[::-1]]),
                 y=np.concatenate([ci[:, 1], ci[:, 0][::-1]]),
                 fill="toself",
-                fillcolor="rgba(0,0,0,0.12)",
+                fillcolor=active().band,
                 line={"color": "rgba(0,0,0,0)"},
                 hoverinfo="skip",
                 showlegend=False,
@@ -470,7 +454,7 @@ def _scatter_fig(
                 "color": color_for(0),
                 "size": 8,
                 "opacity": 0.75,
-                "line": {"color": "white", "width": 0.5},
+                "line": {"color": active().edge, "width": 0.5},
             },
             customdata=ents,
             hovertemplate=(
@@ -490,9 +474,9 @@ def _scatter_fig(
         yref="paper",
         showarrow=False,
         align="left",
-        bordercolor="rgba(0,0,0,0.2)",
+        bordercolor=active().annotation_border,
         borderwidth=1,
-        bgcolor=ANNOTATION_BG,
+        bgcolor=active().annotation_bg,
         text="<br>".join(stat_lines),
         **corner,
     )
@@ -589,7 +573,7 @@ def _beta_summary_and_gt(
     if w_spec is not None:
         subtitle += f" — W: {w_spec}"
     gt = (
-        GT(pd.DataFrame(disp), rowname_col="Metric")
+        style_gt(GT(pd.DataFrame(disp), rowname_col="Metric"))
         .tab_header(title=f"β-convergence: {var_label}", subtitle=subtitle)
         .tab_source_note(
             "β < 0 indicates convergence. Direct/Indirect/Total follow the "
@@ -601,6 +585,8 @@ def _beta_summary_and_gt(
     return summary, gt
 
 
+@themed
+@renamed_kwargs(weights="w")  # REMOVED IN 0.2.3
 def analyze_beta_convergence(
     df: pd.DataFrame,
     var: str,
@@ -614,12 +600,13 @@ def analyze_beta_convergence(
     spatial: bool = False,
     gdf: gpd.GeoDataFrame | None = None,
     w: W | None = None,
-    weights: W | None = None,
     fixed_effects: Sequence[str] | str | None = None,
     vcov: str = "hetero",
     n_draws: int = 10_000,
-    seed: int = 20250620,
+    seed: int = 12345,
     min_obs: int = 10,
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> BetaConvergenceResult:
     """β-convergence of a panel variable, from plain OLS to the spatial Durbin model.
@@ -674,10 +661,10 @@ def analyze_beta_convergence(
     w
         ``libpysal`` weights aligned to the ``gdf`` ids. ``None`` builds the default
         weights (queen contiguity for polygons, 6-nearest-neighbor otherwise) with a
-        :class:`~geometrics.GeometricsWarning`.
-    weights
-        Alias for ``w``; specify only one. Custom weights should be
-        row-standardized and identified by the same keys as the geometry.
+        :class:`~geometrics.GeometricsWarning`. Custom weights should be
+        row-standardized and identified by the same keys as the geometry. The
+        ``weights=`` alias used until 0.2.1 still works with a deprecation warning
+        until 0.2.3.
     fixed_effects
         Optional categorical column name(s) (e.g. a state id) entered as dummy
         variables (first level dropped), valued at the initial period.
@@ -690,6 +677,14 @@ def analyze_beta_convergence(
         Seed for the Monte-Carlo draws (reproducible).
     min_obs
         Minimum number of cross-section units required.
+    tiles
+        MapLibre base-map style for ``fig_map``: ``"auto"`` (default) uses the active
+        theme's base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any
+        other name picks that style, and ``None`` draws the vector backend
+        (deterministic PNG export).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the growth-vs-initial scatter.
 
@@ -718,32 +713,6 @@ def analyze_beta_convergence(
         For an unknown ``model`` / ``vcov``, a spatial model without ``gdf``, an
         empty or inverted window, non-positive values of ``var``, too few units, or a
         zero-variance initial level.
-
-    Examples
-    --------
-    Unconditional convergence across 12 regions over one decade (β < 0 by
-    construction — low-income regions grow faster):
-
-    ```python
-    import numpy as np
-    import pandas as pd
-
-    from geometrics.convergence import analyze_beta_convergence
-
-    ids = [f"r{i}" for i in range(12)]
-    y0 = np.linspace(1000.0, 12000.0, 12)
-    growth = 0.05 - 0.02 * np.log(y0) / np.log(y0).mean()  # poorer -> faster
-    df = pd.concat(
-        [
-            pd.DataFrame({"region": ids, "year": 2000, "gdppc": y0}),
-            pd.DataFrame(
-                {"region": ids, "year": 2010, "gdppc": y0 * np.exp(10 * growth)}
-            ),
-        ]
-    )
-    res = analyze_beta_convergence(df, "gdppc", entity="region", time="year")
-    round(res.beta_total, 4), res.model
-    ```
     """
     df = ensure_dataframe(df)
     controls = _as_list(controls)
@@ -766,10 +735,6 @@ def analyze_beta_convergence(
         model = "sdm" if spatial else "ols"
     elif spatial and model == "ols":
         raise ValueError(f"{func}: spatial=True conflicts with model='ols'")
-    if w is not None and weights is not None:
-        raise ValueError(f"{func}: specify only one of w and weights")
-    if weights is not None:
-        w = weights
     if model not in _BETA_MODELS:
         raise ValueError(
             f"{func}: unknown model {model!r}; choose from {list(_BETA_MODELS)}"
@@ -797,7 +762,7 @@ def analyze_beta_convergence(
             f"{func}: found {n_dup} duplicate ({entity!r}, {time!r}) row(s); the "
             "first non-missing value of each is used"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     cs, horizon, t0, t1 = _cross_section(
@@ -811,7 +776,7 @@ def analyze_beta_convergence(
             f"{func}: dropped {n_before - len(data)} of {n_before} unit(s) with "
             f"missing or nonfinite values in {need}"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     # --- geometry / weights alignment (spatial models, or OLS with a map) ----------
@@ -830,7 +795,7 @@ def analyze_beta_convergence(
             )
         if not spatial and w is not None:
             msg = f"{func}: w is ignored for model='ols'"
-            warnings.warn(msg, GeometricsWarning, stacklevel=2)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
             w = None
         aligned, w_used, info = _align_cross_section(
@@ -1028,6 +993,7 @@ def analyze_beta_convergence(
             title=f"Growth of {var_label}, {t0:g}-{t1:g}",
             legend_title="growth",
             hover_names=ent_disp,
+            tiles=tiles,
         )
 
     out_df = pd.DataFrame(
@@ -1269,9 +1235,9 @@ def _sigma_fig(
         yref="paper",
         showarrow=False,
         align="left",
-        bordercolor="rgba(0,0,0,0.2)",
+        bordercolor=active().annotation_border,
         borderwidth=1,
-        bgcolor=ANNOTATION_BG,
+        bgcolor=active().annotation_bg,
         text="<br>".join(_sigma_annotation(trends, len(tab))),
         **corner,
     )
@@ -1342,7 +1308,7 @@ def _sigma_summary_and_gt(
         }
     )
     gt = (
-        GT(disp, rowname_col="Measure")
+        style_gt(GT(disp, rowname_col="Measure"))
         .tab_header(
             title=f"σ-convergence: {var_label}",
             subtitle=(
@@ -1359,6 +1325,7 @@ def _sigma_summary_and_gt(
     return summary, gt
 
 
+@themed
 def analyze_sigma_convergence(
     df: pd.DataFrame,
     var: str,
@@ -1369,6 +1336,7 @@ def analyze_sigma_convergence(
     end: float | None = None,
     min_periods: int = 3,
     vcov: str = "hetero",
+    theme: str | None = None,
     title: str | None = None,
 ) -> SigmaConvergenceResult:
     r"""σ-convergence: track and test the cross-sectional dispersion of a panel variable.
@@ -1402,6 +1370,9 @@ def analyze_sigma_convergence(
     vcov
         Standard errors of the trend regressions: ``"hetero"`` (HC1, default) or
         ``"iid"``. Does not change the point estimates.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the dual-axis figure.
 
@@ -1434,36 +1405,6 @@ def analyze_sigma_convergence(
     the Gini index is the relative mean absolute difference over twice the mean; the
     coefficient of variation is the standard deviation over the mean. See Barro &
     Sala-i-Martin, *Economic Growth*, ch. 11.
-
-    Examples
-    --------
-    Dispersion shrinks by construction (each unit moves halfway to the mean):
-
-    ```python
-    import numpy as np
-    import pandas as pd
-
-    from geometrics.convergence import analyze_sigma_convergence
-
-    ids = [f"r{i}" for i in range(8)]
-    y0 = np.linspace(1000.0, 8000.0, 8)
-    frames = [
-        pd.DataFrame(
-            {
-                "region": ids,
-                "year": 2000 + t,
-                "gdppc": np.exp(
-                    np.log(y0).mean() + (np.log(y0) - np.log(y0).mean()) * 0.8**t
-                ),
-            }
-        )
-        for t in range(5)
-    ]
-    res = analyze_sigma_convergence(
-        pd.concat(frames), "gdppc", entity="region", time="year"
-    )
-    res.std_slope < 0
-    ```
     """
     df = ensure_dataframe(df)
     entity, time = resolve_panel(
@@ -1504,7 +1445,7 @@ def analyze_sigma_convergence(
             f"{func}: found duplicate ({entity!r}, {time!r}) rows; kept the first of "
             f"each ({before - len(work)} dropped)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     if bool((work[var] <= 0.0).any()):
@@ -1546,7 +1487,7 @@ def analyze_sigma_convergence(
             f"{func}: log {var!r} has negative values (units below 1 in levels); the "
             "Gini index is undefined on them and was set to NaN"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     means = tab["mean"].to_numpy(dtype=float)
     max_abs = float(np.max(np.abs(means)))
@@ -1556,7 +1497,7 @@ def analyze_sigma_convergence(
             f"{func}: a period mean of log {var!r} is not strictly positive; the "
             "coefficient of variation is undefined and was set to NaN"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     trends = {m: _dispersion_trend(tab, m, time, vcov) for m in _SIGMA_MEASURES}

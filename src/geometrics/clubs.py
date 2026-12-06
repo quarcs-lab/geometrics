@@ -35,12 +35,20 @@ from geometrics._geo import resolve_gdf_entity
 from geometrics._labels import resolve_label
 from geometrics._mapping import categorical_map
 from geometrics._panel import resolve_entity_name, resolve_panel
-from geometrics._theme import CLUB_COLORS, apply_default_layout
+from geometrics._theme import (
+    CLUB_COLORS,
+    active,
+    apply_default_layout,
+    ink,
+    style_gt,
+    themed,
+)
 from geometrics._types import ConvergenceClubsResult
 from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -52,7 +60,6 @@ __all__ = ["analyze_convergence_clubs"]
 _TCRIT = -1.65
 
 #: Grey for the divergent (club-less) group, matching the map mask color.
-_DIVERGENT_COLOR = "#d3d3d3"
 
 #: Merge modes: Phillips-Sul (2009) merging applied iteratively, one pass, or none.
 _MERGE_MODES = ("ps", "single", "none")
@@ -409,7 +416,7 @@ def _merge_clubs(
 def _club_color(club: int) -> str:
     """Theme color for a club label (1-based); the divergent group (0) renders grey."""
     if club == 0:
-        return _DIVERGENT_COLOR
+        return active().neutral
     return CLUB_COLORS[(club - 1) % len(CLUB_COLORS)]
 
 
@@ -471,7 +478,7 @@ def _clubs_avg_fig(
                 ),
             )
         )
-    fig.add_hline(y=1.0, line_dash="dash", line_color="rgba(0,0,0,0.4)")
+    fig.add_hline(y=1.0, line_dash="dash", line_color=ink(0.4))
     apply_default_layout(
         fig,
         title=title if title is not None else f"Convergence clubs: {var_label}",
@@ -514,7 +521,7 @@ def _clubs_paths_fig(
             )
         )
         seen.add(club)
-    fig.add_hline(y=1.0, line_dash="dash", line_color="rgba(0,0,0,0.4)")
+    fig.add_hline(y=1.0, line_dash="dash", line_color=ink(0.4))
     apply_default_layout(
         fig,
         title=f"Relative transition paths by club: {var_label}",
@@ -650,7 +657,7 @@ def _clubs_summary_and_gt(
         }
     )
     gt = (
-        GT(disp, rowname_col="Group")
+        style_gt(GT(disp, rowname_col="Group"))
         .tab_header(
             title=f"Convergence clubs: {var_label}",
             subtitle=(
@@ -706,7 +713,7 @@ def _clubs_map(
             f"unit(s) without club data and {n_unmatched_df} panel unit(s) without "
             "geometry were left off the map"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     sub = gdf.loc[matched]
     labels = [_club_name(club_by_id[str(i)]) for i in sub[gdf_entity]]
@@ -732,6 +739,7 @@ def _clubs_map(
 # ------------------------------------------------------------------------------------
 
 
+@themed
 def analyze_convergence_clubs(
     df: pd.DataFrame,
     var: str,
@@ -749,7 +757,8 @@ def analyze_convergence_clubs(
     fraction: float = 0.0,
     adjust: bool = False,
     merge: str = "ps",
-    tiles: str | None = "carto-positron",
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> ConvergenceClubsResult:
     r"""Phillips-Sul log(t) convergence test and data-driven club clustering for a panel.
@@ -811,7 +820,13 @@ def analyze_convergence_clubs(
         Phillips-Sul (2009) merge test iteratively until no clubs merge, ``"single"``
         does one pass, ``"none"`` reports the raw clusters.
     tiles
-        MapLibre basemap style for ``fig_map`` (``None`` draws the vector backend).
+        MapLibre base-map style for ``fig_map``: ``"auto"`` (default) uses the active theme's
+        base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any other
+        name picks that style, and ``None`` draws the vector backend (deterministic
+        PNG export).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Title for the headline figure.
 
@@ -852,28 +867,6 @@ def analyze_convergence_clubs(
     and recurses on the residual; adjacent clubs are then merged when they jointly
     converge. This is a faithful port of the Stata ``psecta`` package (Du 2017); see
     Phillips & Sul (2007, 2009) and Schnurbus et al. (2016).
-
-    Examples
-    --------
-    Two planted clubs (units converge within their group, not across groups):
-
-    ```python
-    import numpy as np
-    import pandas as pd
-
-    from geometrics.clubs import analyze_convergence_clubs
-
-    rng = np.random.default_rng(0)
-    rows = []
-    for k, mu in enumerate((10.0, 8.5), start=1):
-        for j in range(10):
-            dev = rng.uniform(-0.4, 0.4)
-            for t in range(1, 31):
-                rows.append((f"c{k}u{j}", t, mu + dev * 0.9 ** (t - 1)))
-    df = pd.DataFrame(rows, columns=["unit", "year", "log_y"])
-    res = analyze_convergence_clubs(df, "log_y", entity="unit", time="year")
-    res.n_clubs, res.converged
-    ```
     """
     df = ensure_dataframe(df)
     entity, time = resolve_panel(
@@ -914,7 +907,7 @@ def analyze_convergence_clubs(
             f"{func}: found duplicate ({entity!r}, {time!r}) rows; kept the first of "
             f"each ({before - len(work)} dropped)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     wide = work.pivot(index=entity, columns=time, values=var).sort_index(axis=1)

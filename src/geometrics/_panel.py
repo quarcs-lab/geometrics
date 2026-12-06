@@ -90,25 +90,6 @@ def set_panel(
     -------
     pandas.DataFrame
         The same ``df``, with ``df.attrs["geometrics_panel"]`` updated.
-
-    Examples
-    --------
-    Declare the panel once, then explore without repeating the ids:
-
-    ```python
-    import pandas as pd
-
-    import geometrics as gm
-
-    df = pd.DataFrame(
-        {
-            "region": ["A", "A", "B", "B"],
-            "year": [2000, 2001, 2000, 2001],
-            "gdp_pc": [1.0, 1.1, 2.0, 2.1],
-        }
-    )
-    df = gm.set_panel(df, entity="region", time="year")
-    ```
     """
     df = ensure_dataframe(df)
     for label, col in (

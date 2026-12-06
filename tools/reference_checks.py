@@ -186,8 +186,18 @@ display(result.fig)""",
 clusters = result.df.set_index("entity")["cluster"]
 assert clusters.loc[units[side + 1]] == "High-High"
 assert clusters.loc[units[6 * side + 6]] == "Low-Low"
+# A false-discovery-rate correction can only remove clusters, never add them.
+fdr = gm.explore_lisa_cluster_map(
+    df, "y", gdf=gdf, w=w, period=2000, permutations=499, seed=42, tiles=None,
+    adjust="fdr",
+)
+flagged = set(result.df.loc[result.df["cluster"] != "Not significant", "entity"])
+flagged_fdr = set(fdr.df.loc[fdr.df["cluster"] != "Not significant", "entity"])
+assert flagged_fdr <= flagged
+assert (fdr.df["p_adj"] >= fdr.df["p_sim"]).all()
+print(f"{len(flagged)} clusters unadjusted, {len(flagged_fdr)} after FDR")
 display(result.fig)""",
-            "Inspect the block edges. Why might a known high cell there fail the local significance filter?",
+            'Inspect the block edges. Why might a known high cell there fail the local significance filter? Then try adjust="bonferroni" with permutations=499: how many cells can still be significant?',
         ),
         "explore_moran_over_time": Check(
             "Moran's I is unchanged by a positive rescaling and a common shift. Each synthetic period rescales the same pattern.",
@@ -282,7 +292,7 @@ display(result.fig)""",
             "Simulate a Durbin model and compute the true impact matrix analytically. With noise, recover the impacts to a stated tolerance, not exactly.",
             SDM,
             """result = gm.analyze_spatial_model(
-    df, "y", ["x"], gdf=gdf, w=w, model="durbin", n_draws=300,
+    df, "y", ["x"], gdf=gdf, w=w, model="sdm", n_draws=300,
 )
 impacts = result.impacts.iloc[0]
 true_direct = np.trace(S) / len(S)
@@ -312,7 +322,7 @@ for t in range(periods):
 df = gm.set_panel(pd.concat(rows, ignore_index=True), entity="unit", time="year")
 """,
             """result = gm.analyze_spatial_panel_model(
-    df, "y", ["x"], gdf=gdf, w=w, fe_type="both", leeyu=True, vceeffects="dm",
+    df, "y", ["x"], gdf=gdf, w=w, fe_type="both", leeyu=True, impacts_vcov="dm",
 )
 est = result.df.set_index(["equation", "term"])
 truth = {("Main", "x"): beta, ("Wx", "x"): theta, ("Spatial", "rho"): rho}
@@ -339,7 +349,7 @@ print(result.recommendation)
 display(result.df)
 lag_row = result.df[result.df["test"] == "robust_lm_lag"]
 assert len(lag_row) == 1 and float(lag_row["p"].iloc[0]) < 0.05
-assert result.recommendation == "lag"''',
+assert result.recommendation == "sar"''',
             "Set rho to zero and compare the diagnostics. A significance test can still reject by chance in some samples.",
         ),
         "analyze_spatial_model_by_weights": Check(
@@ -348,7 +358,7 @@ assert result.recommendation == "lag"''',
             """queen = gm.make_weights(gdf, method="queen")
 result = gm.analyze_spatial_model_by_weights(
     df, "y", ["x"], gdf=gdf, weights={"rook": w, "queen": queen},
-    baseline="rook", model="durbin", n_draws=300,
+    baseline="rook", model="sdm", n_draws=300,
 )
 true_direct = np.trace(S) / len(S)
 true_total = S.sum(axis=1).mean()
@@ -696,6 +706,40 @@ finally:
     gm.set_palette(prior)
 print("Restored:", gm.get_palette())""",
             "Run this after another palette notebook and make sure the prior setting is restored.",
+        ),
+        "set_theme": Check(
+            "The theme changes how figures look, never what they show: the same map has identical data in both themes, and only its backgrounds and neutral class differ.",
+            HOT,
+            """prior = gm.get_theme()
+try:
+    gm.set_theme("light")
+    light = gm.explore_lisa_cluster_map(df, "y", gdf=gdf, w=w, permutations=99, seed=1, panels="map")
+    gm.set_theme("dark")
+    assert gm.get_theme() == "dark"
+    dark = gm.explore_lisa_cluster_map(df, "y", gdf=gdf, w=w, permutations=99, seed=1, panels="map")
+finally:
+    gm.set_theme(prior)
+assert gm.get_theme() == prior
+assert light.df.equals(dark.df)
+assert light.fig.layout.paper_bgcolor in (None, "white", "#fff", "#ffffff")
+assert dark.fig.layout.template.layout.paper_bgcolor == "#0f2140"
+ns = {t.name: t for t in dark.fig.data}["Not significant"]
+assert ns.colorscale[0][1] == "#3b4a63"
+print("Same clusters in both themes:", light.df["cluster"].value_counts().to_dict())""",
+            "Pass theme='dark' to one call while the package-wide theme is light, then check get_theme() afterwards.",
+        ),
+        "get_theme": Check(
+            "The getter reports the package-wide theme and is unaffected by a per-call theme= override.",
+            HOT,
+            """prior = gm.get_theme()
+try:
+    gm.set_theme("light")
+    gm.explore_lisa_cluster_map(df, "y", gdf=gdf, w=w, permutations=99, theme="dark")
+    assert gm.get_theme() == "light"
+finally:
+    gm.set_theme(prior)
+print("Restored:", gm.get_theme())""",
+            "Call set_theme('dark') first and confirm the getter follows it.",
         ),
         "explain": Check(
             "Concept explainers require no dataset. Verify the known key returns the corresponding structured teaching text.",

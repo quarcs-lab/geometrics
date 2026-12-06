@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 import streamlit as st
 
 from geometrics.streamlit_app._common import compute, show_result
-from geometrics.streamlit_app._data import Active, run_cached
+from geometrics.streamlit_app._data import (
+    Active,
+    keep_positive_units,
+    nonpositive_units,
+    run_cached,
+)
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 __all__ = [
     "page_map",
@@ -40,6 +48,75 @@ def _pick_period(active: Active, *, key: str):
     return st.selectbox(
         f"Period ({active.time})", options, index=len(options) - 1, key=key
     )
+
+
+_LOG_PREFIXES = ("ln_", "log_")
+_OVER_TIME_HELP = (
+    "Variables that change over time; a cross-section (a growth rate, a baseline "
+    "covariate) would be flat."
+)
+
+
+def _level_choices(active: Active) -> tuple[list[str], str]:
+    """Return the variables an over-time page can follow, and the default.
+
+    The choices are the numeric variables that change over time within some unit: a
+    cross-section, such as a growth rate or a baseline covariate, is flat over time.
+    The default is the level behind a log outcome (``gdppc`` for ``ln_gdppc``), else
+    the outcome itself, else the level with the fewest units that are ever zero or
+    negative (the pages that take logs leave those units out).
+    """
+    df = active.df
+    numeric = list(active.numeric_vars)
+    within = (
+        df.groupby(active.entity)[numeric].nunique(dropna=True) if numeric else None
+    )
+    choices = [v for v in numeric if within is not None and (within[v] > 1).any()]
+    choices = choices or numeric
+    outcome = active.outcome
+    for prefix in _LOG_PREFIXES:
+        level = outcome.removeprefix(prefix)
+        if outcome.startswith(prefix) and level in choices:
+            return choices, level
+    if outcome in choices:
+        return choices, outcome
+    levels = [v for v in choices if not v.startswith(_LOG_PREFIXES)] or choices
+    default = min(levels, key=lambda v: len(nonpositive_units(df, v, active.entity)))
+    return choices, default
+
+
+def _pick_level_var(active: Active, *, key: str, help: str = _OVER_TIME_HELP) -> str:
+    """Render the variable picker of the over-time pages (see :func:`_level_choices`)."""
+    choices, default = _level_choices(active)
+    return st.selectbox(
+        "Variable",
+        choices,
+        index=choices.index(default),
+        key=key,
+        format_func=active.label,
+        help=help,
+    )
+
+
+def _positive_units_only(active: Active, var: str, *, why: str) -> pd.DataFrame:
+    """Leave out the units whose ``var`` is ever zero or negative, saying so."""
+    dropped = nonpositive_units(active.df, var, active.entity)
+    if dropped:
+        names = ", ".join(map(str, dropped[:3]))
+        n_units = active.df[active.entity].nunique()
+        who = (
+            names
+            if len(dropped) == 1
+            else f"{len(dropped)} of {n_units} units ({names}"
+            + (", ..." if len(dropped) > 3 else "")
+            + ")"
+        )
+        st.caption(
+            f"Left out: {who}, where {active.label(var)} is zero or negative in at "
+            "least one period (all its periods go, so the panel stays balanced). "
+            f"{why}"
+        )
+    return keep_positive_units(active.df, var)
 
 
 def page_map(active: Active) -> None:
@@ -82,7 +159,7 @@ def page_connectivity(active: Active) -> None:
     if res is not None:
         show_result(res, show_df=True)
         st.subheader("Neighbor cardinalities")
-        st.plotly_chart(res.fig_hist, width="stretch")
+        st.plotly_chart(res.fig_hist, width="stretch", theme=None)
 
 
 def page_autocorrelation(active: Active) -> None:
@@ -124,6 +201,7 @@ def page_autocorrelation(active: Active) -> None:
             period=period,
             permutations=int(permutations),
             alpha=float(alpha),
+            panels="map",  # the Moran scatter is already on this page
         )
     )
     if lisa is not None:
@@ -133,7 +211,7 @@ def page_autocorrelation(active: Active) -> None:
 def page_moran_time(active: Active) -> None:
     """Global Moran's I period by period."""
     st.header("Moran's I over time")
-    var = _pick_var(active, key="mt_var")
+    var = _pick_level_var(active, key="mt_var")
     permutations = st.selectbox("Permutations", (99, 999), key="mt_perm")
     res = compute(
         lambda: run_cached(
@@ -157,7 +235,7 @@ def page_distributions(active: Active) -> None:
     st.header("The whole distribution over time")
     c1, c2, c3 = st.columns([2, 1, 1])
     with c1:
-        var = _pick_var(active, key="dist_var")
+        var = _pick_level_var(active, key="dist_var")
     with c2:
         kind = cast(
             Literal["ridgeline", "animated"],

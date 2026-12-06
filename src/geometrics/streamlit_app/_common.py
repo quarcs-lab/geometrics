@@ -40,7 +40,7 @@ def show_result(
     """Render one result: figure -> interpret -> notes -> expanders."""
     figure = fig if fig is not None else getattr(res, "fig", None)
     if figure is not None:
-        st.plotly_chart(figure, width="stretch", config=PLOTLY_CONFIG)
+        st.plotly_chart(figure, width="stretch", theme=None, config=PLOTLY_CONFIG)
     with suppress(NotImplementedError):
         st.markdown(res.interpret())
     for note in getattr(res, "notes", ()):  # advisory degradation, surfaced
@@ -59,7 +59,7 @@ def show_result(
 
 def show_sandbox(res: Any) -> None:
     """Render one learn_* sandbox result: figure -> summary -> interpret -> extras."""
-    st.plotly_chart(res.fig, width="stretch", config=PLOTLY_CONFIG)
+    st.plotly_chart(res.fig, width="stretch", theme=None, config=PLOTLY_CONFIG)
     st.dataframe(res.df, width="stretch", hide_index=True)
     st.markdown(res.interpret())
     for note in getattr(res, "notes", ()):

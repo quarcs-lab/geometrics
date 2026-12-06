@@ -68,7 +68,7 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class ChoroplethMapResult(Interpretable):
     """Result of :func:`geometrics.explore_choropleth_map`.
 
@@ -101,7 +101,7 @@ class ChoroplethMapResult(Interpretable):
         return _explain("choropleth_classification", lang=lang)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class ConnectivityMapResult(Interpretable):
     """Result of :func:`geometrics.explore_connectivity_map`.
 
@@ -135,7 +135,7 @@ class ConnectivityMapResult(Interpretable):
         return _explain("spatial_weights", lang=lang)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class MoranPlotResult(Interpretable):
     """Result of :func:`geometrics.explore_moran_plot`.
 
@@ -186,21 +186,27 @@ class MoranPlotResult(Interpretable):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class LisaClusterMapResult(Interpretable):
     """Result of :func:`geometrics.explore_lisa_cluster_map`.
 
     ``df`` holds one row per entity (``entity``, ``value``, ``lag``, ``local_i``,
-    ``quadrant``, ``p_sim``, ``cluster``) where ``cluster`` is the significance-masked
-    label (High-High, Low-Low, Low-High, High-Low, or Not significant at ``alpha``).
-    ``fig`` is the cluster map; ``fig_scatter`` the quadrant-colored Moran scatterplot.
-    ``moran_i`` / ``p_sim_global`` report the accompanying global test, and the ``n_*``
-    counts tally entities per significant cluster class (``n_ns`` = not significant).
+    ``quadrant``, ``p_sim``, ``p_adj``, ``cluster``) where ``cluster`` is the
+    significance-masked label (High-High, Low-Low, Low-High, High-Low, or Not
+    significant): ``p_adj < alpha``, with ``p_adj`` the ``p_sim`` adjusted for multiple
+    testing by ``adjust`` (``None``: unadjusted, ``p_adj == p_sim``; ``"fdr"``:
+    Benjamini-Hochberg; ``"bonferroni"``). ``fig`` is what ``panels`` asked for (by
+    default the Moran scatterplot and the cluster map side by side, linked through
+    their legend); ``fig_map`` is the cluster map alone and ``fig_scatter`` the
+    cluster-colored Moran scatterplot alone. ``moran_i`` / ``p_sim_global`` report the
+    accompanying global test, and the ``n_*`` counts tally entities per significant
+    cluster class (``n_ns`` = not significant).
     """
 
     df: pd.DataFrame
     fig: go.Figure
     fig_scatter: go.Figure
+    fig_map: go.Figure
     moran_i: float
     p_sim_global: float
     alpha: float
@@ -213,6 +219,7 @@ class LisaClusterMapResult(Interpretable):
     var: str
     period: Any
     w_spec: str
+    adjust: str | None = None
     notes: tuple[str, ...] = ()
 
     def interpret(self, *, lang: str = "en") -> str:
@@ -230,7 +237,7 @@ class LisaClusterMapResult(Interpretable):
         return self.df
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class MoranOverTimeResult(Interpretable):
     """Result of :func:`geometrics.explore_moran_over_time`.
 
@@ -257,7 +264,7 @@ class MoranOverTimeResult(Interpretable):
         return _explain("spatial_autocorrelation", lang=lang)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class DistributionOverTimeResult(Interpretable):
     """Result of :func:`geometrics.explore_distribution_over_time`.
 
@@ -285,7 +292,7 @@ class DistributionOverTimeResult(Interpretable):
         return _explain("distribution_dynamics", lang=lang)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpacetimeHeatmapResult(Interpretable):
     """Result of :func:`geometrics.explore_spacetime_heatmap`.
 
@@ -317,7 +324,7 @@ class SpacetimeHeatmapResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class BetaConvergenceResult(Interpretable):
     """Result of :func:`geometrics.analyze_beta_convergence`.
 
@@ -406,7 +413,7 @@ class BetaConvergenceResult(Interpretable):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SigmaConvergenceResult(Interpretable):
     """Result of :func:`geometrics.analyze_sigma_convergence`.
 
@@ -460,7 +467,7 @@ class SigmaConvergenceResult(Interpretable):
         return self.summary
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class ConvergenceClubsResult(Interpretable):
     """Result of :func:`geometrics.analyze_convergence_clubs`.
 
@@ -523,13 +530,13 @@ class ConvergenceClubsResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpatialModelResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_model`.
 
     ``df`` is the tidy coefficient frame (``term``, ``estimate``, ``se``, ``z``,
     ``p``); ``model_obj`` the fitted spreg object. ``model`` is one of ``"ols"``,
-    ``"lag"``, ``"error"``, ``"slx"``, ``"durbin"``, ``"durbin_error"`` and ``method``
+    ``"sar"``, ``"sem"``, ``"slx"``, ``"sdm"``, ``"sdem"`` and ``method``
     is ``"ml"`` or ``"gm"``. ``rho`` / ``lam`` are the spatial parameters (``nan``
     where absent). ``impacts`` holds the per-regressor LeSage-Pace direct/indirect/total
     table with Monte-Carlo standard errors from ``n_draws`` draws (``None`` where
@@ -565,11 +572,11 @@ class SpatialModelResult(Interpretable):
         """Concept explainer for the estimated spatial model."""
         topic = {
             "ols": "lm_diagnostics",
-            "lag": "spatial_lag_model",
-            "error": "spatial_error_model",
+            "sar": "spatial_lag_model",
+            "sem": "spatial_error_model",
             "slx": "slx_model",
-            "durbin": "spatial_durbin_model",
-            "durbin_error": "spatial_durbin_model",
+            "sdm": "spatial_durbin_model",
+            "sdem": "spatial_durbin_model",
         }.get(self.model, "spatial_durbin_model")
         return _explain(topic, lang=lang)
 
@@ -597,14 +604,15 @@ class SpatialModelResult(Interpretable):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpatialDiagnosticsResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_diagnostics`.
 
     ``df`` holds one row per test (Moran's I on residuals, LM lag, LM error, robust LM
     lag, robust LM error, LM SARMA) with ``statistic``, ``df`` and ``p``.
-    ``recommendation`` applies the Anselin-Florax decision rule (``"ols"``, ``"lag"``,
-    ``"error"`` or ``"consider durbin"``) and ``reasoning`` spells out why.
+    ``recommendation`` applies the Anselin-Florax decision rule (``"ols"``, ``"sar"``
+    or ``"sem"``; until 0.2.1 ``"lag"`` / ``"error"``) and ``reasoning`` spells out
+    why, pointing to the spatial Durbin model when both robust tests reject.
     """
 
     df: pd.DataFrame
@@ -632,7 +640,7 @@ class SpatialDiagnosticsResult(Interpretable):
         return self.df
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class WeightsRobustnessResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_model_by_weights`.
 
@@ -665,7 +673,7 @@ class WeightsRobustnessResult(Interpretable):
         return self.df
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpatialPanelModelResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_panel_model`.
 
@@ -683,6 +691,9 @@ class SpatialPanelModelResult(Interpretable):
     effects ``alpha`` carries the level and ``gamma`` the deviations from it.
     ``intercept`` is the mean fixed effect. ``fig`` is the impacts dot-whisker (``None``
     without impacts) and ``fig_map`` maps ``alpha`` when a ``gdf`` was given.
+    ``vcov_type`` is the standard-error option used and ``vcov`` the labelled
+    covariance matrix; ``options`` records ``impacts_vcov``, ``n_draws``, ``seed``,
+    ``dkraay_lags`` and ``durbin``.
     """
 
     df: pd.DataFrame
@@ -693,7 +704,7 @@ class SpatialPanelModelResult(Interpretable):
     fe_type: str
     leeyu: bool
     dlag: int
-    vce: str
+    vcov_type: str
     rho: float
     lam: float
     tau: float
@@ -725,6 +736,16 @@ class SpatialPanelModelResult(Interpretable):
     options: dict[str, Any] | None = None
     notes: tuple[str, ...] = ()
 
+    @property
+    def vce(self) -> str:  # REMOVED IN 0.2.3
+        """Deprecated alias of :attr:`vcov_type` (the ``vcov=`` option used)."""
+        from geometrics._deprecation import warn_deprecated
+
+        warn_deprecated(
+            "SpatialPanelModelResult.vce is deprecated; use .vcov_type instead."
+        )
+        return self.vcov_type
+
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of the spatial parameters and impacts."""
         from geometrics.pedagogy._interpret import interpret_spatial_panel_model
@@ -751,7 +772,7 @@ class SpatialPanelModelResult(Interpretable):
                     "fe_type": self.fe_type,
                     "leeyu": self.leeyu,
                     "dlag": self.dlag,
-                    "vce": self.vce,
+                    "vcov_type": self.vcov_type,
                     "rho": self.rho,
                     "lam": self.lam,
                     "tau": self.tau,
@@ -778,7 +799,7 @@ class SpatialPanelModelResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class MarkovTransitionsResult(Interpretable):
     """Result of :func:`geometrics.analyze_markov_transitions`.
 
@@ -824,7 +845,7 @@ class MarkovTransitionsResult(Interpretable):
         return long[["state_from", "state_to", "probability"]]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpatialMarkovResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_markov`.
 
@@ -870,7 +891,7 @@ class SpatialMarkovResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class InequalityOverTimeResult(Interpretable):
     """Result of :func:`geometrics.analyze_inequality_over_time`.
 
@@ -907,7 +928,7 @@ class InequalityOverTimeResult(Interpretable):
         return self.summary
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class TheilDecompositionResult(Interpretable):
     """Result of :func:`geometrics.analyze_theil_decomposition`.
 
@@ -945,7 +966,7 @@ class TheilDecompositionResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class GWRResult(Interpretable):
     """Result of :func:`geometrics.analyze_gwr`.
 
@@ -1008,7 +1029,7 @@ class GWRResult(Interpretable):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class MGWRResult(Interpretable):
     """Result of :func:`geometrics.analyze_mgwr`.
 
@@ -1055,7 +1076,7 @@ class MGWRResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SandboxResult(Interpretable):
     """Result of a ``geometrics.learn_*`` teaching sandbox.
 

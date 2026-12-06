@@ -463,6 +463,18 @@ def test_restrict_weights_keeps_edge_values_and_restandardizes():
     np.testing.assert_allclose(full.sum(axis=1), 1.0)
 
 
+def test_restricted_weights_restate_their_unit_count(grid_gdf):
+    from geometrics import make_weights
+
+    w = make_weights(grid_gdf, method="queen")
+    assert w.geometrics_meta["spec"].endswith(f", n={w.n}")
+    kept = list(w.id_order)[:-3]
+    out, _ = _restrict_weights(w, kept)
+    assert out.geometrics_meta["n"] == w.n - 3
+    assert out.geometrics_meta["spec"].endswith(f", n={w.n - 3} of {w.n}")
+    assert w.geometrics_meta["spec"].endswith(f", n={w.n}")  # the input is untouched
+
+
 def _long_panel(ids: list[str], periods=(2001, 2002, 2003)) -> pd.DataFrame:
     rng = np.random.default_rng(0)
     rows = [

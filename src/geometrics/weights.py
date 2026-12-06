@@ -20,9 +20,19 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from geometrics._geo import ensure_metric_crs, resolve_gdf_entity
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import (
+    active,
+    apply_default_layout,
+    color_for,
+    resolve_tiles,
+    themed,
+)
 from geometrics._types import ConnectivityMapResult
-from geometrics._validation import GeometricsWarning, ensure_geodataframe
+from geometrics._validation import (
+    GeometricsWarning,
+    ensure_geodataframe,
+    find_stack_level,
+)
 
 if TYPE_CHECKING:
     import geopandas as gpd
@@ -31,10 +41,6 @@ if TYPE_CHECKING:
 __all__ = ["explore_connectivity_map", "make_weights"]
 
 _METHODS = ("queen", "rook", "knn", "distance_band", "inverse_distance")
-
-_EDGE_COLOR = "rgba(78,121,167,0.45)"  # Tableau blue at low opacity
-_POLYGON_FILL = "#e8e8e8"
-_POLYGON_LINE = "#ffffff"
 
 
 def _metric_coords(gdf: gpd.GeoDataFrame, crs: Any) -> tuple[np.ndarray, str | None]:
@@ -147,25 +153,6 @@ def make_weights(
     ------
     ValueError
         For an unknown ``method``, duplicate entity ids, or an out-of-range ``k``.
-
-    Examples
-    --------
-    Queen contiguity on a two-cell map (each cell has one neighbor):
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics.weights import make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["A", "B"]},
-        geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
-        crs="EPSG:4326",
-    )
-    w = make_weights(gdf, method="queen")
-    (w.neighbors["A"], w.geometrics_meta["spec"])
-    ```
     """
     from libpysal import weights as lw
     from libpysal.weights.util import attach_islands as _attach
@@ -200,7 +187,7 @@ def make_weights(
                     f"neighbor (islands: {islands_attached[:5]}) — attached each to "
                     "its nearest neighbor",
                     GeometricsWarning,
-                    stacklevel=2,
+                    stacklevel=find_stack_level(),
                 )
                 w = _attach(w, _knn_weights(gdf, 1, ids, crs), silence_warnings=True)
             else:
@@ -208,7 +195,7 @@ def make_weights(
                     f"make_weights: {len(w.islands)} unit(s) have no {method} "
                     f"neighbor and were left as islands: {list(w.islands)[:5]}",
                     GeometricsWarning,
-                    stacklevel=2,
+                    stacklevel=find_stack_level(),
                 )
     elif method == "knn":
         if not 1 <= k < n:
@@ -237,7 +224,7 @@ def make_weights(
                 f"{len(w.islands)} unit(s) with no neighbor: {list(w.islands)[:5]} — "
                 "increase threshold= or leave it None",
                 GeometricsWarning,
-                stacklevel=2,
+                stacklevel=find_stack_level(),
             )
 
     if row_standardize:
@@ -288,7 +275,7 @@ def _default_weights(
         f"{prefix}no spatial weights supplied — defaulting to "
         f"{w.geometrics_meta['spec']}; pass w=make_weights(...) to control this",
         GeometricsWarning,
-        stacklevel=3,
+        stacklevel=find_stack_level(),
     )
     return w
 
@@ -334,12 +321,14 @@ def _map_zoom(bounds: np.ndarray) -> float:
     return float(np.clip(np.log2(360.0 / span) - 0.5, 1.0, 13.0))
 
 
+@themed
 def explore_connectivity_map(
     gdf: gpd.GeoDataFrame,
     *,
     w: W | None = None,
     entity: str | None = None,
-    tiles: str | None = "carto-positron",
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> ConnectivityMapResult:
     """Draw the spatial weights graph over the map and summarize its connectivity.
@@ -360,8 +349,12 @@ def explore_connectivity_map(
     entity
         Entity id column of ``gdf``; resolved automatically when ``None``.
     tiles
-        MapLibre basemap style (e.g. ``"carto-positron"``). ``None`` draws a vector
-        (tile-free) figure suitable for deterministic PNG export.
+        MapLibre basemap style (e.g. ``"carto-positron"``); ``"auto"`` (default) picks
+        the active theme's base map. ``None`` draws a vector (tile-free) figure
+        suitable for deterministic PNG export.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title (a default naming the weights is used when ``None``).
 
@@ -370,25 +363,6 @@ def explore_connectivity_map(
     ConnectivityMapResult
         The per-entity neighbor-cardinality frame, the graph figure (``fig``), the
         cardinality histogram (``fig_hist``), the connectivity scalars and ``w_spec``.
-
-    Examples
-    --------
-    Connectivity of a two-cell map (each unit has exactly one neighbor):
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics.weights import explore_connectivity_map, make_weights
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["A", "B"]},
-        geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
-        crs="EPSG:4326",
-    )
-    res = explore_connectivity_map(gdf, w=make_weights(gdf), tiles=None)
-    (res.n_units, res.mean_neighbors)
-    ```
     """
     gdf = ensure_geodataframe(gdf, func="explore_connectivity_map")
     entity = resolve_gdf_entity(gdf, entity)
@@ -441,6 +415,8 @@ def explore_connectivity_map(
     geom_types = set(plot_gdf.geometry.geom_type.dropna())
     polygonal = bool(geom_types) and geom_types <= {"Polygon", "MultiPolygon"}
 
+    spec = active()
+    tiles = resolve_tiles(tiles)
     fig = go.Figure()
     if tiles is not None:
         if polygonal:
@@ -450,10 +426,10 @@ def explore_connectivity_map(
                     geojson=geojson,
                     locations=str_ids,
                     z=[0.0] * len(str_ids),
-                    colorscale=[[0.0, _POLYGON_FILL], [1.0, _POLYGON_FILL]],
+                    colorscale=[[0.0, spec.connect_fill], [1.0, spec.connect_fill]],
                     showscale=False,
                     marker={
-                        "line": {"color": _POLYGON_LINE, "width": 1},
+                        "line": {"color": spec.connect_line, "width": 1},
                         "opacity": 0.6,
                     },
                     hoverinfo="skip",
@@ -465,7 +441,7 @@ def explore_connectivity_map(
                 lon=edge_x,
                 lat=edge_y,
                 mode="lines",
-                line={"color": _EDGE_COLOR, "width": 1},
+                line={"color": spec.connect_edge, "width": 1},
                 hoverinfo="skip",
                 showlegend=False,
                 name="edges",
@@ -502,9 +478,9 @@ def explore_connectivity_map(
                     geojson=geojson,
                     locations=str_ids,
                     z=[0.0] * len(str_ids),
-                    colorscale=[[0.0, _POLYGON_FILL], [1.0, _POLYGON_FILL]],
+                    colorscale=[[0.0, spec.connect_fill], [1.0, spec.connect_fill]],
                     showscale=False,
-                    marker={"line": {"color": _POLYGON_LINE, "width": 1}},
+                    marker={"line": {"color": spec.connect_line, "width": 1}},
                     hoverinfo="skip",
                     name="units",
                 )
@@ -514,7 +490,7 @@ def explore_connectivity_map(
                 lon=edge_x,
                 lat=edge_y,
                 mode="lines",
-                line={"color": _EDGE_COLOR, "width": 1},
+                line={"color": spec.connect_edge, "width": 1},
                 hoverinfo="skip",
                 showlegend=False,
                 name="edges",

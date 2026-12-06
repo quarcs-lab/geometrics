@@ -5,7 +5,15 @@ execute:
   enabled: false
 ---
 
-[Open the construction notebook in Colab](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/bolivia343_construction.ipynb) · [Notebook source](https://github.com/quarcs-lab/geometrics/blob/main/notebooks/bolivia343_construction.ipynb)
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">📓 <strong>Run the construction notebook</strong> — the full pipeline, step by step.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/bolivia343_construction.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+    <a class="gm-btn gm-btn--ghost gm-btn--sm" href="https://github.com/quarcs-lab/geometrics/blob/main/notebooks/bolivia343_construction.ipynb" target="_blank" rel="noopener">Notebook source</a>
+  </div>
+</div>
+```
 
 `geometrics.data.load_bolivia343()` returns **343 polygons and a 2012–2022
 municipality/TIOC panel**. GDP is modeled and allocated by corrected grid

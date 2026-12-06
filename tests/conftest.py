@@ -99,3 +99,13 @@ def convergence_panel(grid_gdf):
         noise_sd=0.005,
         seed=RNG_SEED + 1,
     )
+
+
+@pytest.fixture(autouse=True)
+def _restore_light_theme():
+    """``set_theme`` is process-global: never let one test's dark theme leak into the next."""
+    yield
+    from geometrics import _theme
+
+    if _theme._ACTIVE_THEME != "light":
+        _theme.set_theme("light")

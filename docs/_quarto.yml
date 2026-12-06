@@ -7,11 +7,16 @@ project:
 website:
   title: "geometrics"
   description: "Regional growth, convergence, and inequality analysis on the PySAL stack."
+  site-url: https://quarcs-lab.github.io/geometrics/
   favicon: images/favicon.png
+  image: images/hero.webp
   repo-url: https://github.com/quarcs-lab/geometrics
   repo-actions: [issue, edit]
+  repo-subdir: docs
+  open-graph: true
+  twitter-card: true
+  page-navigation: true
   navbar:
-    background: primary
     logo: images/logo-navbar.svg
     logo-alt: "geometrics logo"
     left:
@@ -54,29 +59,45 @@ website:
     right:
       - icon: github
         href: https://github.com/quarcs-lab/geometrics
+        aria-label: "GitHub repository"
   sidebar:
     style: docked
     contents:
       - reference/_sidebar.yml
 
-# The docs execute against the project venv via a registered kernelspec (a user-level
-# `python3` kernel can otherwise shadow it). Register with:
-#   uv run python -m ipykernel install --user --name geometrics
-jupyter: geometrics
+# The docs execute against the project venv through a registered kernelspec whose
+# IPYTHONDIR (docs/_ipython) runs a startup file that calls gm.set_theme("dark"), so
+# every figure on the site is dark. Register it with `make kernel`.
+jupyter: geometrics-docs
 
+# Pages are executed locally and their results committed (docs/_freeze), so the site
+# builds on GitHub without re-running the analyses (tools/check_docs.py freeze).
 execute:
   freeze: auto
 
 format:
   html:
-    theme: [cosmo, custom.scss]
+    # Dark is listed first, so the site opens dark; the navbar toggle switches to light.
+    theme:
+      dark: [darkly, gm-common.scss, theme-dark.scss]
+      light: [cosmo, gm-common.scss, theme-light.scss]
     toc: true
-    code-copy: true
-    code-overflow: wrap
+    toc-depth: 3
+    # The code boxes bring their own Copy and Open in Colab buttons (code-boxes.html).
+    code-copy: false
+    code-overflow: scroll
+    code-link: false
+    link-external-newwindow: true
+    include-after-body:
+      - code-boxes.html
     include-in-header:
       # Fully-qualified URLs: Quarto rewrites root-relative hrefs ("/geometrics/...")
       # into document-relative ones, which doubled the path and 404'd.
       text: |
+        <meta name="theme-color" content="#0a1628">
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
         <link rel="alternate" type="text/markdown" href="https://quarcs-lab.github.io/geometrics/llms.txt" title="llms.txt for LLMs">
         <link rel="alternate" type="text/plain" href="https://quarcs-lab.github.io/geometrics/llms-full.txt" title="llms-full.txt for LLMs">
 
@@ -89,7 +110,8 @@ quartodoc:
   title: API Reference
   sidebar: reference/_sidebar.yml
   dir: reference
-  render_interlinks: true
+  # Type cells stay plain text: interlinks to pandas/libpysal objects would be broken links.
+  render_interlinks: false
   sections:
     - title: Maps & exploratory spatial analysis
       desc: >-
@@ -184,6 +206,8 @@ quartodoc:
         - build_data_dict
         - set_palette
         - get_palette
+        - set_theme
+        - get_theme
         - explain
         - list_topics
     - title: Interactive apps

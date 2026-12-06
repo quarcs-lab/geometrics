@@ -202,13 +202,6 @@ def load_india() -> tuple[gpd.GeoDataFrame, pd.DataFrame, pd.DataFrame]:
     --------
     load_india_raw : The same source files without any reshaping.
     load_india_states : State-level (n=32) companion dataset.
-
-    Examples
-    --------
-    >>> from geometrics.data import load_india
-    >>> gdf, df, df_dict = load_india()  # doctest: +SKIP
-    >>> df.shape  # doctest: +SKIP
-    (3120, 28)
     """
     gdf = gpd.read_file(_registry._fetch("india520.geojson"))
     gdf = _ensure_wgs84(gdf[["statedist", "geometry"]])
@@ -393,13 +386,6 @@ def load_bolivia() -> tuple[gpd.GeoDataFrame, pd.DataFrame, pd.DataFrame]:
     load_bolivia_departments : Department-level (ADM1, n=9) version.
     load_bolivia_grid : The underlying 0.25-degree grid cells (n=1603).
     load_bolivia_raw : Untouched files of any level, including ADM0.
-
-    Examples
-    --------
-    >>> from geometrics.data import load_bolivia
-    >>> gdf, df, df_dict = load_bolivia()  # doctest: +SKIP
-    >>> df.shape  # doctest: +SKIP
-    (1177, 21)
     """
     return _load_bolivia_level("adm2", "gid")
 
@@ -599,13 +585,6 @@ def load_bolivia343() -> tuple[gpd.GeoDataFrame, pd.DataFrame, pd.DataFrame]:
     --------
     load_bolivia_grid : The pinned source grid and source-data dictionary.
     load_bolivia : Original GADM provinces, constructed by centroid assignment.
-
-    Examples
-    --------
-    >>> from geometrics.data import load_bolivia343
-    >>> gdf, df, df_dict = load_bolivia343()  # doctest: +SKIP
-    >>> len(df)  # doctest: +SKIP
-    3773
     """
     from geometrics.data._bolivia343 import build_bolivia343
 
@@ -844,15 +823,6 @@ def load_cigarettes() -> tuple[W, pd.DataFrame, pd.DataFrame]:
     revenues and reducing consumption. *Structural Change and Economic
     Dynamics*, 3(2), 321-335; and Baltagi, B. H. (2021). *Econometric Analysis
     of Panel Data* (6th ed.), Springer, which distributes the data.
-
-    Examples
-    --------
-    ```python
-    from geometrics.data import load_cigarettes
-
-    w, df, df_dict = load_cigarettes()
-    print(w.n, df.shape, df["year"].min(), df["year"].max())
-    ```
     """
     from libpysal.weights import full2W
 

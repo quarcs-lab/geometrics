@@ -67,15 +67,6 @@ def learn_spatial_panel_effects(
     SandboxResult
         ``df`` (``quantity``, ``effects``, ``estimate``, ``se``, ``true``), ``fig``,
         ``summary``, ``topic`` and the simulated long panel in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_spatial_panel_effects(time_shock_sd=1.5)
-    res.df
-    ```
     """
     from geometrics._validation import GeometricsWarning
     from geometrics.spatial_panel import analyze_spatial_panel_model
@@ -123,7 +114,7 @@ def learn_spatial_panel_effects(
                 model="sar",
                 fe_type=fe,
                 leeyu=True,
-                vceeffects="dm",
+                impacts_vcov="dm",
                 entity="unit",
                 time="year",
             )

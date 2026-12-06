@@ -32,6 +32,7 @@ import plotly.graph_objects as go
 from pandas.api import types as pdt
 from plotly.subplots import make_subplots
 
+from geometrics._deprecation import renamed_value
 from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._impacts import (
     analytic_slx_impacts,
@@ -43,7 +44,7 @@ from geometrics._impacts import (
 from geometrics._labels import resolve_label, resolve_labels
 from geometrics._panel import resolve_panel
 from geometrics._roles import resolve_roles
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import apply_default_layout, color_for, style_gt, themed
 from geometrics._types import (
     SpatialDiagnosticsResult,
     SpatialModelResult,
@@ -53,6 +54,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 from geometrics.weights import _default_weights, make_weights
 
@@ -67,24 +69,42 @@ __all__ = [
     "analyze_spatial_model_by_weights",
 ]
 
-_MODELS = ("ols", "lag", "error", "slx", "durbin", "durbin_error")
+_MODELS = ("ols", "sar", "sem", "slx", "sdm", "sdem")
 _METHODS = ("ml", "gm")
+#: The descriptive names used until 0.2.1, mapped onto the acronyms that
+#: analyze_beta_convergence and analyze_spatial_panel_model already use.
+_MODEL_ALIASES = {  # REMOVED IN 0.2.3
+    "lag": "sar",
+    "error": "sem",
+    "durbin": "sdm",
+    "durbin_error": "sdem",
+}
 
 #: Models whose impact decomposition needs the spatial multiplier (Monte-Carlo SEs).
-_MC_IMPACT_MODELS = ("lag", "durbin")
+_MC_IMPACT_MODELS = ("sar", "sdm")
 #: Models whose impacts are read analytically off the coefficients.
-_SLX_IMPACT_MODELS = ("slx", "durbin_error")
+_SLX_IMPACT_MODELS = ("slx", "sdem")
 #: Models that include spatially lagged regressors (SLX terms).
-_SLX_TERM_MODELS = ("slx", "durbin", "durbin_error")
+_SLX_TERM_MODELS = ("slx", "sdm", "sdem")
 
 _MODEL_LABELS = {
     "ols": "OLS",
-    "lag": "spatial lag (SAR)",
-    "error": "spatial error (SEM)",
+    "sar": "spatial lag (SAR)",
+    "sem": "spatial error (SEM)",
     "slx": "SLX",
-    "durbin": "spatial Durbin (SDM)",
-    "durbin_error": "spatial Durbin error (SDEM)",
+    "sdm": "spatial Durbin (SDM)",
+    "sdem": "spatial Durbin error (SDEM)",
 }
+
+
+def _model_title(model: str) -> str:
+    """``"Spatial Durbin (SDM)"``: the label with its first letter raised.
+
+    (``str.capitalize`` would lower the rest: "Spatial durbin (sdm)", "Ols".)
+    """
+    label = _MODEL_LABELS[model]
+    return label[:1].upper() + label[1:]
+
 
 #: Ordered diagnostic tests reported by :func:`analyze_spatial_diagnostics`.
 _DIAG_TESTS = (
@@ -203,7 +223,7 @@ def _design_matrix(
                 f"{func}: fixed_effects column {fixed_effects!r} has a single level "
                 "— no dummies were added"
             )
-            warnings.warn(msg, GeometricsWarning, stacklevel=4)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
         else:
             x_df = pd.concat([x_df, dummies.reset_index(drop=True)], axis=1)
@@ -247,23 +267,23 @@ def _fit_model(
                 robust="white",
                 **common,
             )
-        if model == "lag":
+        if model == "sar":
             if method == "ml":
                 return spreg.ML_Lag(y, x, w=w, **common)
             return spreg.GM_Lag(y, x, w=w, robust="white", **common)
-        if model == "error":
+        if model == "sem":
             if method == "ml":
                 return spreg.ML_Error(y, x, w=w, **common)
             return spreg.GM_Error_Het(y, x, w=w, **common)
         if model == "slx":
             return spreg.OLS(y, x, w=w, slx_lags=1, slx_vars=slx_vars, **common)
-        if model == "durbin":
+        if model == "sdm":
             if method == "ml":
                 return spreg.ML_Lag(y, x, w=w, slx_lags=1, slx_vars=slx_vars, **common)
             return spreg.GM_Lag(
                 y, x, w=w, slx_lags=1, slx_vars=slx_vars, robust="white", **common
             )
-        # durbin_error — ML only (the gm combination is rejected upstream).
+        # sdem — ML only (the gm combination is rejected upstream).
         return spreg.ML_Error(y, x, w=w, slx_lags=1, slx_vars=slx_vars, **common)
 
 
@@ -286,7 +306,7 @@ def _slx_design(
         f"{func}: dropped the collinear spatial lag(s) of {dropped} from the "
         f"{model} design (full-rank check)"
     )
-    warnings.warn(msg, GeometricsWarning, stacklevel=3)
+    warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
     return mask, list(mask), [msg]
 
 
@@ -352,8 +372,8 @@ def _impact_table(
             fitted,
             w_dense,
             cov_names,
-            has_slx=(model == "durbin"),
-            slx_mask=cov_mask if model == "durbin" else None,
+            has_slx=(model == "sdm"),
+            slx_mask=cov_mask if model == "sdm" else None,
             n_draws=n_draws,
             seed=seed,
             method="full",
@@ -395,9 +415,9 @@ def _coefficient_gt(
             "p": [_fmt(p, 4) for p in tidy["p"]],
         }
     )
-    header = title or f"{_MODEL_LABELS[model].capitalize()} model of {outcome_label}"
+    header = title or f"{_model_title(model)} model of {outcome_label}"
     return (
-        GT(disp, rowname_col="Term")
+        style_gt(GT(disp, rowname_col="Term"))
         .tab_header(
             title=header,
             subtitle=(
@@ -437,6 +457,7 @@ def _restrict_w(w: W, kept: list[Any], *, func: str) -> W:
 # ---------------------------------------------------------------------------
 
 
+@themed
 def analyze_spatial_model(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -444,7 +465,7 @@ def analyze_spatial_model(
     *,
     gdf: gpd.GeoDataFrame,
     w: W | None = None,
-    model: str = "durbin",
+    model: str = "sdm",
     method: str = "ml",
     period: Any = None,
     entity: str | None = None,
@@ -452,8 +473,9 @@ def analyze_spatial_model(
     fixed_effects: str | None = None,
     impacts: bool = True,
     n_draws: int = 10_000,
-    seed: int | None = 20250620,
+    seed: int | None = 12345,
     spat_diag: bool = False,
+    theme: str | None = None,
     title: str | None = None,
 ) -> SpatialModelResult:
     """Estimate a cross-sectional spatial econometric model with impact decomposition.
@@ -481,11 +503,13 @@ def analyze_spatial_model(
         weights (queen contiguity for polygons) with a
         :class:`~geometrics.GeometricsWarning`.
     model
-        ``"ols"``, ``"lag"`` (SAR), ``"error"`` (SEM), ``"slx"``, ``"durbin"`` (SDM)
-        or ``"durbin_error"`` (SDEM).
+        ``"ols"``, ``"sar"`` (spatial lag), ``"sem"`` (spatial error), ``"slx"``,
+        ``"sdm"`` (spatial Durbin; default) or ``"sdem"`` (spatial Durbin error). The
+        names used until 0.2.1 (``"lag"``, ``"error"``, ``"durbin"``,
+        ``"durbin_error"``) still work with a deprecation warning until 0.2.3.
     method
         ``"ml"`` (maximum likelihood) or ``"gm"`` (method of moments / GMM; not
-        available for ``durbin_error``). OLS-based models (``ols`` / ``slx``) ignore it.
+        available for ``sdem``). OLS-based models (``ols`` / ``slx``) ignore it.
     period
         Period to model when ``df`` has a time dimension; ``None`` uses the latest
         period and records a note.
@@ -496,8 +520,8 @@ def analyze_spatial_model(
         fixed effects). Dummies are never spatially lagged when their lag is collinear
         (full-rank check).
     impacts
-        Compute the impact table where defined (lag/durbin: Monte-Carlo; slx/
-        durbin_error: analytic). OLS and pure error models have no impact
+        Compute the impact table where defined (sar/sdm: Monte-Carlo; slx/sdem:
+        analytic). OLS and pure error models have no impact
         decomposition (``impacts`` is ``None``).
     n_draws
         Monte-Carlo draws for the impact standard errors.
@@ -506,6 +530,9 @@ def analyze_spatial_model(
     spat_diag
         For ``model="ols"`` only: attach spreg's spatial diagnostics to the fitted
         object (see :func:`analyze_spatial_diagnostics` for the full workflow).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Header for the coefficient table. Defaults to the model and outcome labels.
 
@@ -524,36 +551,9 @@ def analyze_spatial_model(
     TypeError
         If the outcome or a covariate is not numeric.
     ValueError
-        For an unknown ``model`` / ``method``, the unsupported ``durbin_error`` +
+        For an unknown ``model`` / ``method``, the unsupported ``sdem`` +
         ``gm`` combination, an unknown ``period``, or too few / degenerate
         observations.
-
-    Examples
-    --------
-    A spatial lag model on a small constructed lattice:
-
-    ```python
-    import geopandas as gpd
-    import numpy as np
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.spatial_models import analyze_spatial_model
-    from geometrics.weights import make_weights
-
-    cells = [box(i % 4, i // 4, i % 4 + 1, i // 4 + 1) for i in range(16)]
-    gdf = gpd.GeoDataFrame(
-        {"id": [f"r{i}" for i in range(16)]}, geometry=cells, crs="EPSG:4326"
-    )
-    rng = np.random.default_rng(0)
-    df = pd.DataFrame({"id": gdf["id"], "x": rng.normal(size=16)})
-    df["y"] = 2.0 * df["x"] + rng.normal(scale=0.1, size=16)
-    res = analyze_spatial_model(
-        df, "y", ["x"], gdf=gdf, w=make_weights(gdf), model="lag",
-        entity="id", n_draws=200,
-    )
-    print(res.model, res.n_obs, res.impacts.shape)
-    ```
     """
     func = "analyze_spatial_model"
     df = ensure_dataframe(df)
@@ -562,7 +562,7 @@ def analyze_spatial_model(
     outcome, covs = _resolve_variables(
         df, outcome, covariates, fixed_effects, func=func
     )
-    model = str(model).lower()
+    model = renamed_value(str(model).lower(), _MODEL_ALIASES, arg="model", func=func)
     method = str(method).lower()
     if model not in _MODELS:
         raise ValueError(
@@ -572,7 +572,7 @@ def analyze_spatial_model(
         raise ValueError(
             f"{func}: unknown method {method!r}; choose from {list(_METHODS)}"
         )
-    if model == "durbin_error" and method == "gm":
+    if model == "sdem" and method == "gm":
         raise ValueError(
             f"{func}: the spatial Durbin error model has no GM estimator in spreg — "
             "use method='ml'"
@@ -697,7 +697,7 @@ def _diagnostics_recommendation(
     """Apply the Anselin-Florax decision rule to the LM test results.
 
     ``stats`` maps test name to ``(statistic, p)``. Returns ``(recommendation,
-    reasoning)`` where the recommendation is ``"ols"``, ``"lag"`` or ``"error"`` and
+    reasoning)`` where the recommendation is ``"ols"``, ``"sar"`` or ``"sem"`` and
     the reasoning is a short plain-language explanation (mentioning the spatial
     Durbin model when both robust tests reject).
     """
@@ -718,7 +718,7 @@ def _diagnostics_recommendation(
             "with independence under the chosen weights, not proof of it."
         )
     if r_lag_sig and not r_err_sig:
-        return "lag", (
+        return "sar", (
             f"At least one simple LM test rejects at alpha = {alpha:g}, so the robust "
             f"forms decide: robust LM lag remains significant (statistic = "
             f"{r_lag_stat:.2f}, p = {r_lag_p:.3g}) while robust LM error does not "
@@ -727,7 +727,7 @@ def _diagnostics_recommendation(
             "lag (SAR) model."
         )
     if r_err_sig and not r_lag_sig:
-        return "error", (
+        return "sem", (
             f"At least one simple LM test rejects at alpha = {alpha:g}, so the robust "
             f"forms decide: robust LM error remains significant (statistic = "
             f"{r_err_stat:.2f}, p = {r_err_p:.3g}) while robust LM lag does not "
@@ -735,24 +735,24 @@ def _diagnostics_recommendation(
             "correlated disturbances, pointing to the spatial error (SEM) model."
         )
     if r_lag_sig and r_err_sig:
-        winner = "lag" if r_lag_stat >= r_err_stat else "error"
+        winner = "sar" if r_lag_stat >= r_err_stat else "sem"
         return winner, (
             f"Both robust LM tests reject at alpha = {alpha:g} (robust LM lag = "
             f"{r_lag_stat:.2f}, robust LM error = {r_err_stat:.2f}), so the larger "
-            f"robust statistic wins and points to the {winner} model. With both "
-            "channels active, consider durbin (SDM) - it nests both the lag and the "
+            f"robust statistic wins and points to the {_MODEL_LABELS[winner]} model "
+            f"(model='{winner}'). With both channels active, consider the spatial "
+            "Durbin model (model='sdm') - it nests both the lag and the "
             "spatially-lagged-X channels and lets the data separate them."
         )
     winner = (
-        "lag"
-        if (lag_sig and (not err_sig or lm_lag_stat >= lm_err_stat))
-        else ("error")
+        "sar" if (lag_sig and (not err_sig or lm_lag_stat >= lm_err_stat)) else "sem"
     )
     return winner, (
         f"A simple LM test rejects at alpha = {alpha:g} (LM lag = {lm_lag_stat:.2f}, "
         f"p = {lm_lag_p:.3g}; LM error = {lm_err_stat:.2f}, p = {lm_err_p:.3g}) but "
         "neither robust form does, an ambiguous configuration. The larger simple "
-        f"statistic points to the {winner} model; treat the choice as tentative and "
+        f"statistic points to the {_MODEL_LABELS[winner]} model (model='{winner}'); "
+        "treat the choice as tentative and "
         "compare specifications directly."
     )
 
@@ -773,7 +773,7 @@ def _diagnostics_gt(
         }
     )
     return (
-        GT(disp, rowname_col="Test")
+        style_gt(GT(disp, rowname_col="Test"))
         .tab_header(
             title=f"Spatial dependence diagnostics for {outcome_label}",
             subtitle=f"OLS residual tests | W: {w_spec}",
@@ -782,6 +782,7 @@ def _diagnostics_gt(
     )
 
 
+@themed
 def analyze_spatial_diagnostics(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -794,6 +795,7 @@ def analyze_spatial_diagnostics(
     time: str | None = None,
     fixed_effects: str | None = None,
     alpha: float = 0.05,
+    theme: str | None = None,
 ) -> SpatialDiagnosticsResult:
     """Run the LM specification tests on OLS residuals and recommend a spatial model.
 
@@ -824,6 +826,9 @@ def analyze_spatial_diagnostics(
         Categorical column expanded to ``drop_first`` dummies in the OLS design.
     alpha
         Significance level for the decision rule.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
 
     Returns
     -------
@@ -841,30 +846,6 @@ def analyze_spatial_diagnostics(
     ValueError
         If ``alpha`` is not in (0, 1), the period is unknown, or the aligned
         cross-section is too small or degenerate.
-
-    Examples
-    --------
-    Diagnostics on a small constructed lattice:
-
-    ```python
-    import geopandas as gpd
-    import numpy as np
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.spatial_models import analyze_spatial_diagnostics
-    from geometrics.weights import make_weights
-
-    cells = [box(i % 4, i // 4, i % 4 + 1, i // 4 + 1) for i in range(16)]
-    gdf = gpd.GeoDataFrame(
-        {"id": [f"r{i}" for i in range(16)]}, geometry=cells, crs="EPSG:4326"
-    )
-    rng = np.random.default_rng(0)
-    df = pd.DataFrame({"id": gdf["id"], "x": rng.normal(size=16)})
-    df["y"] = 2.0 * df["x"] + rng.normal(scale=0.1, size=16)
-    res = analyze_spatial_diagnostics(df, "y", ["x"], gdf=gdf, w=make_weights(gdf), entity="id")
-    print(res.recommendation)
-    ```
     """
     from scipy import stats as scipy_stats
     from spreg import diagnostics_sp
@@ -1054,8 +1035,7 @@ def _robustness_fig(
         fig,
         title=title or f"Robustness of the {focal_label} impacts to the weights choice",
         subtitle=(
-            f"{_MODEL_LABELS[model].capitalize()} model | 95% CIs | "
-            f"baseline = {baseline} (dashed)"
+            f"{_model_title(model)} model | 95% CIs | baseline = {baseline} (dashed)"
         ),
         # Legend under the plot: the title is long and the three subplot titles
         # (Direct/Indirect/Total) occupy the top band, so a top legend would collide.
@@ -1105,15 +1085,16 @@ def _robustness_gt(
         }
     )
     return (
-        GT(disp, rowname_col="Weights")
+        style_gt(GT(disp, rowname_col="Weights"))
         .tab_header(
             title=f"Impacts of {focal_label} under alternative spatial weights",
-            subtitle=f"{_MODEL_LABELS[model].capitalize()} model, re-estimated per W",
+            subtitle=f"{_model_title(model)} model, re-estimated per W",
         )
         .tab_source_note(_STARS_NOTE)
     )
 
 
+@themed
 def analyze_spatial_model_by_weights(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -1123,13 +1104,14 @@ def analyze_spatial_model_by_weights(
     weights: Mapping[str, W] | None = None,
     baseline: str | None = None,
     focal: str | None = None,
-    model: str = "durbin",
+    model: str = "sdm",
     period: Any = None,
     entity: str | None = None,
     time: str | None = None,
     fixed_effects: str | None = None,
     n_draws: int = 10_000,
-    seed: int | None = 20250620,
+    seed: int | None = 12345,
+    theme: str | None = None,
     title: str | None = None,
 ) -> WeightsRobustnessResult:
     """Re-estimate a spatial model under alternative weights and compare the impacts.
@@ -1159,8 +1141,10 @@ def analyze_spatial_model_by_weights(
     focal
         Covariate whose impacts are compared. Defaults to the first covariate.
     model
-        ``"lag"``, ``"slx"``, ``"durbin"`` (default) or ``"durbin_error"`` — a model
-        with a defined impact decomposition. Estimated by ML.
+        ``"sar"``, ``"slx"``, ``"sdm"`` (default) or ``"sdem"`` — a model with a
+        defined impact decomposition. Estimated by ML. The names used until 0.2.1
+        (``"lag"``, ``"durbin"``, ``"durbin_error"``) still work with a deprecation
+        warning until 0.2.3.
     period
         Period to model; ``None`` uses the latest period and records a note.
     entity, time
@@ -1172,6 +1156,9 @@ def analyze_spatial_model_by_weights(
         weights specification, so rows are reproducible individually).
     seed
         Seed for the Monte-Carlo draws.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to a title naming the focal regressor.
 
@@ -1191,36 +1178,6 @@ def analyze_spatial_model_by_weights(
     ValueError
         For a model without impacts (``ols`` / ``error``), an empty ``weights``
         mapping, an unknown ``baseline`` or ``focal``, or degenerate data.
-
-    Examples
-    --------
-    Compare queen contiguity against 4-nearest-neighbor weights:
-
-    ```python
-    import geopandas as gpd
-    import numpy as np
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.spatial_models import analyze_spatial_model_by_weights
-    from geometrics.weights import make_weights
-
-    cells = [box(i % 4, i // 4, i % 4 + 1, i // 4 + 1) for i in range(16)]
-    gdf = gpd.GeoDataFrame(
-        {"id": [f"r{i}" for i in range(16)]}, geometry=cells, crs="EPSG:4326"
-    )
-    rng = np.random.default_rng(0)
-    df = pd.DataFrame({"id": gdf["id"], "x": rng.normal(size=16)})
-    df["y"] = 2.0 * df["x"] + rng.normal(scale=0.1, size=16)
-    res = analyze_spatial_model_by_weights(
-        df, "y", ["x"], gdf=gdf, model="lag", entity="id", n_draws=200,
-        weights={
-            "queen": make_weights(gdf, method="queen"),
-            "knn4": make_weights(gdf, method="knn", k=4),
-        },
-    )
-    print(res.baseline, list(res.df["weights"]))
-    ```
     """
     func = "analyze_spatial_model_by_weights"
     df = ensure_dataframe(df)
@@ -1229,7 +1186,7 @@ def analyze_spatial_model_by_weights(
     outcome, covs = _resolve_variables(
         df, outcome, covariates, fixed_effects, func=func
     )
-    model = str(model).lower()
+    model = renamed_value(str(model).lower(), _MODEL_ALIASES, arg="model", func=func)
     if model not in _MODELS:
         raise ValueError(
             f"{func}: unknown model {model!r}; choose from {list(_MODELS)}"

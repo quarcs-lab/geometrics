@@ -33,6 +33,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from scipy import stats
 
+from geometrics._deprecation import DeprecatedKeyDict, renamed_kwargs
 from geometrics._geo import _align_panel_long, resolve_gdf_entity
 from geometrics._impacts import stars
 from geometrics._labels import resolve_label, resolve_labels
@@ -46,12 +47,13 @@ from geometrics._panel_ml import (
     dkraay_default_lags,
     fit_spatial_panel,
 )
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import active, apply_default_layout, color_for, style_gt, themed
 from geometrics._types import SpatialPanelModelResult
 from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 from geometrics.spatial_models import (
     _STARS_NOTE,
@@ -104,10 +106,10 @@ def _check_options(
     fe_type: str,
     leeyu: bool,
     dlag: int,
-    vce: str,
+    vcov: str,
     dkraay_lags: int | None,
-    vceeffects: str,
-    nsim: int,
+    impacts_vcov: str,
+    n_draws: int,
     func: str,
 ) -> None:
     """Raise ``ValueError`` for unknown or incompatible estimation options."""
@@ -129,21 +131,21 @@ def _check_options(
             f"{func}: the Lee-Yu transformation is not available for dynamic models "
             "(dlag > 0)"
         )
-    if vce not in _VCES:
-        raise ValueError(f"{func}: unknown vce {vce!r}; choose from {list(_VCES)}")
+    if vcov not in _VCES:
+        raise ValueError(f"{func}: unknown vcov {vcov!r}; choose from {list(_VCES)}")
     if dkraay_lags is not None and (not _is_integral(dkraay_lags) or dkraay_lags < 0):
         raise ValueError(
             f"{func}: dkraay_lags must be a non-negative integer, got {dkraay_lags!r}"
         )
-    if vceeffects not in _VCE_EFFECTS:
+    if impacts_vcov not in _VCE_EFFECTS:
         raise ValueError(
-            f"{func}: unknown vceeffects {vceeffects!r}; choose from "
+            f"{func}: unknown impacts_vcov {impacts_vcov!r}; choose from "
             f"{list(_VCE_EFFECTS)}"
         )
-    if not _is_integral(nsim):
-        raise ValueError(f"{func}: nsim must be an integer, got {nsim!r}")
-    if vceeffects == "sim" and nsim < 2:
-        raise ValueError(f"{func}: nsim must be at least 2, got {nsim}")
+    if not _is_integral(n_draws):
+        raise ValueError(f"{func}: n_draws must be an integer, got {n_draws!r}")
+    if impacts_vcov == "sim" and n_draws < 2:
+        raise ValueError(f"{func}: n_draws must be at least 2, got {n_draws}")
 
 
 #: Parameter names of the dynamic terms; covariates cannot reuse them.
@@ -375,7 +377,7 @@ def _coefficient_gt(
     header = title or f"{kind[0].upper() + kind[1:]} panel model of {outcome_label}"
     fe = _FE_LABELS[fe_type] + (" (Lee-Yu)" if leeyu else "")
     gt = (
-        GT(disp, rowname_col="Term", groupname_col="Equation")
+        style_gt(GT(disp, rowname_col="Term", groupname_col="Equation"))
         .tab_header(
             title=header,
             subtitle=(
@@ -465,7 +467,12 @@ def _impacts_fig(
                 col=col_idx,
             )
         fig.add_vline(
-            x=0.0, line_dash="dot", line_color="grey", line_width=1, row=1, col=col_idx
+            x=0.0,
+            line_dash="dot",
+            line_color=active().muted,
+            line_width=1,
+            row=1,
+            col=col_idx,
         )
     fig.update_yaxes(
         categoryorder="array", categoryarray=list(reversed(terms)), row=1, col=1
@@ -519,6 +526,10 @@ def _fe_map(
 # ---------------------------------------------------------------------------
 
 
+@themed
+@renamed_kwargs(  # REMOVED IN 0.2.3
+    vce="vcov", nsim="n_draws", vceeffects="impacts_vcov"
+)
 def analyze_spatial_panel_model(
     df: pd.DataFrame,
     outcome: str | None = None,
@@ -531,13 +542,15 @@ def analyze_spatial_panel_model(
     leeyu: bool = False,
     dlag: int = 0,
     durbin: str | Sequence[str] | None = None,
-    vce: str = "oim",
+    vcov: str = "oim",
     dkraay_lags: int | None = None,
-    vceeffects: str = "sim",
-    nsim: int = 999,
-    seed: int | None = 20250620,
+    impacts_vcov: str = "sim",
+    n_draws: int = 999,
+    seed: int | None = 12345,
     entity: str | None = None,
     time: str | None = None,
+    tiles: str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> SpatialPanelModelResult:
     """Estimate a fixed-effects spatial panel model (Stata ``xsmle`` conventions).
@@ -586,18 +599,22 @@ def analyze_spatial_panel_model(
     durbin
         Covariates entering spatially lagged in sdm/sdem. ``None`` lags all of them; a
         name not in ``covariates`` enters only through its spatial lag.
-    vce
+    vcov
         Standard errors: ``"oim"`` (observed information), ``"cluster"`` (clustered by
-        entity) or ``"dkraay"`` (Driscoll-Kraay).
+        entity) or ``"dkraay"`` (Driscoll-Kraay). Stata's ``vce()`` option; the
+        ``vce=`` spelling used until 0.2.1 still works with a deprecation warning
+        until 0.2.3.
     dkraay_lags
         Bartlett lag truncation for Driscoll-Kraay; ``None`` uses
         ``floor(4 (T/100)^(2/9))``. ``options["dkraay_lags"]`` records the lag used.
-    vceeffects
+    impacts_vcov
         Impact standard errors: ``"sim"`` (Monte-Carlo, default) or ``"dm"`` (delta
         method). Point impacts are evaluated at the estimates either way (xsmle's
-        ``vceeffects(sim)`` prints the mean of its draws instead).
-    nsim
-        Monte-Carlo draws for ``vceeffects="sim"``.
+        ``vceeffects(sim)`` prints the mean of its draws instead). Formerly
+        ``vceeffects=`` (deprecated, removed in 0.2.3).
+    n_draws
+        Monte-Carlo draws for ``impacts_vcov="sim"``. Formerly ``nsim=`` (deprecated,
+        removed in 0.2.3).
     seed
         Seed for the Monte-Carlo draws (reproducible by default).
     entity, time
@@ -605,6 +622,14 @@ def analyze_spatial_panel_model(
         The time column may also be a covariate (a linear trend), and need not be
         numeric: labels that all parse as numbers ("1" ... "12") are ordered by value,
         and datetimes and pandas Periods chronologically.
+    tiles
+        MapLibre base-map style for ``fig_map``: ``"auto"`` (default) uses the active
+        theme's base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any
+        other name picks that style, and ``None`` draws the vector backend
+        (deterministic PNG export).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Header for the coefficient table (and the impacts figure).
 
@@ -638,32 +663,6 @@ def analyze_spatial_panel_model(
     with a ``GeometricsWarning``. Units with a missing period or value are then dropped
     to balance the panel, and ``w`` is restricted to the remaining units and
     re-standardized. Every such step is recorded in ``notes``.
-
-    Examples
-    --------
-    A two-way fixed-effects SDM on a small simulated lattice panel:
-
-    ```python
-    import numpy as np
-    import pandas as pd
-    from libpysal.weights import lat2W
-
-    from geometrics.spatial_panel import analyze_spatial_panel_model
-
-    w = lat2W(5, 5)
-    w.transform = "r"
-    rng = np.random.default_rng(0)
-    rows = []
-    for t in range(8):
-        x = rng.normal(size=25)
-        y = np.linalg.solve(np.eye(25) - 0.4 * w.full()[0], x + rng.normal(size=25))
-        rows += [{"id": i, "t": t, "x": x[i], "y": y[i]} for i in range(25)]
-    panel = pd.DataFrame(rows)
-    res = analyze_spatial_panel_model(
-        panel, "y", ["x"], w=w, entity="id", time="t", vceeffects="dm"
-    )
-    print(round(res.rho, 2), res.impacts.shape)
-    ```
     """
     func = "analyze_spatial_panel_model"
     df = ensure_dataframe(df)
@@ -676,21 +675,22 @@ def analyze_spatial_panel_model(
     outcome, covs = _resolve_variables(df, outcome, covariates, None, func=func)
     model = str(model).lower()
     fe_type = str(fe_type).lower()
-    vce = str(vce).lower()
-    vceeffects = str(vceeffects).lower()
+    # The engine keeps Stata's names (vce / vceeffects / nsim) for the xsmle parity code.
+    vce = str(vcov).lower()
+    vceeffects = str(impacts_vcov).lower()
     _check_options(
         model=model,
         fe_type=fe_type,
         leeyu=bool(leeyu),
         dlag=dlag,
-        vce=vce,
+        vcov=vce,
         dkraay_lags=dkraay_lags,
-        vceeffects=vceeffects,
-        nsim=nsim,
+        impacts_vcov=vceeffects,
+        n_draws=n_draws,
         func=func,
     )
     dkraay_lags = None if dkraay_lags is None else int(dkraay_lags)
-    nsim = int(nsim)
+    nsim = int(n_draws)
     regressors, durbin_vars = _resolve_durbin(durbin, covs, df, model=model, func=func)
     _check_variable_names(covs, durbin_vars, outcome=outcome, entity=entity, func=func)
 
@@ -729,7 +729,7 @@ def analyze_spatial_panel_model(
             f"({_period_span(periods)}) comes from sorting the labels — check that "
             "consecutive labels are consecutive periods"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if vce == "dkraay" and info["spacing"] == "unequal":
         msg = (
@@ -737,11 +737,11 @@ def analyze_spatial_panel_model(
             f"({_period_span(periods)}); Driscoll-Kraay lags count positions, not "
             "elapsed time"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if dkraay_lags is not None and vce != "dkraay":
-        msg = f"{func}: dkraay_lags is ignored unless vce='dkraay'"
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        msg = f"{func}: dkraay_lags is ignored unless vcov='dkraay'"
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     y = panel[outcome].to_numpy(dtype=float).reshape(n_t, n_units)
@@ -781,7 +781,7 @@ def analyze_spatial_panel_model(
             f"{func}: the spatial parameter(s) sit at the boundary of the stationary "
             "interval — the likelihood may not have a proper maximum"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if fit.unit_root:
         adjusted = (
@@ -794,7 +794,7 @@ def analyze_spatial_panel_model(
             "above 1 - 1/n (near-unit-root / spatially cointegrated case); "
             f"{adjusted}long-run impacts may be unreliable"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     if dlag:
@@ -808,7 +808,7 @@ def analyze_spatial_panel_model(
                 f"eigenvalue modulus of (I - rho W)^-1 (tau I + psi W) = {modulus:.3f} "
                 ">= 1) — long-run impacts are not meaningful"
             )
-            warnings.warn(msg, GeometricsWarning, stacklevel=2)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
 
     labels = dict(zip(regressors, resolve_labels(df, regressors), strict=True))
@@ -816,7 +816,7 @@ def analyze_spatial_panel_model(
     se = np.sqrt(np.clip(np.diag(fit.vcov), 0.0, None))
     tidy = _tidy(fit.names, fit.params, se, labels)
     col_names = [f"{nm[0]}:{_term_label(nm, labels)}" for nm in fit.names]
-    vcov = pd.DataFrame(fit.vcov, index=col_names, columns=col_names)
+    vcov_matrix = pd.DataFrame(fit.vcov, index=col_names, columns=col_names)
     uncorrected = None
     if fit.params_uncorrected is not None:
         uncorrected = _tidy(fit.names, fit.params_uncorrected, se, labels)
@@ -894,7 +894,7 @@ def analyze_spatial_panel_model(
         else None
     )
     fig_map = (
-        _fe_map(gdf, ids, fit.alpha, outcome_label=y_label)
+        _fe_map(gdf, ids, fit.alpha, outcome_label=y_label, tiles=tiles)
         if gdf is not None and fit.alpha is not None
         else None
     )
@@ -908,7 +908,7 @@ def analyze_spatial_panel_model(
         fe_type=fe_type,
         leeyu=bool(leeyu),
         dlag=dlag,
-        vce=vce,
+        vcov_type=vce,
         rho=fit.get("Spatial", "rho"),
         lam=fit.get("Spatial", "lambda"),
         tau=fit.get("Main", "tau"),
@@ -929,7 +929,7 @@ def analyze_spatial_panel_model(
         outcome=outcome,
         covariates=tuple(covs),
         durbin=tuple(durbin_vars),
-        vcov=vcov,
+        vcov=vcov_matrix,
         w_spec=w_spec,
         impacts=impacts,
         wald=wald,
@@ -937,20 +937,27 @@ def analyze_spatial_panel_model(
         time_effects=time_effects,
         uncorrected=uncorrected,
         converged=fit.converged,
-        options={
-            "vceeffects": vceeffects,
-            "nsim": nsim if vceeffects == "sim" else 0,
-            "seed": seed,
-            "dkraay_lags": (
-                (
-                    dkraay_default_lags(fit.n_periods)
-                    if dkraay_lags is None
-                    else dkraay_lags
-                )
-                if vce == "dkraay"
-                else None
-            ),
-            "durbin": tuple(durbin_vars),
-        },
+        options=DeprecatedKeyDict(
+            {
+                "impacts_vcov": vceeffects,
+                "n_draws": nsim if vceeffects == "sim" else 0,
+                "seed": seed,
+                "dkraay_lags": (
+                    (
+                        dkraay_default_lags(fit.n_periods)
+                        if dkraay_lags is None
+                        else dkraay_lags
+                    )
+                    if vce == "dkraay"
+                    else None
+                ),
+                "durbin": tuple(durbin_vars),
+            },
+            aliases={
+                "vceeffects": "impacts_vcov",
+                "nsim": "n_draws",
+            },  # REMOVED IN 0.2.3
+            owner="SpatialPanelModelResult.options",
+        ),
         notes=tuple(notes),
     )

@@ -33,6 +33,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 __all__ = ["ensure_metric_crs", "read_gdf", "resolve_gdf_entity"]
@@ -134,25 +135,6 @@ def read_gdf(
     ValueError
         If the format is unsupported, no CRS is declared and ``crs`` is ``None``, the
         entity cannot be resolved, ids are duplicated, or geometries are empty/missing.
-
-    Examples
-    --------
-    Validate an in-memory GeoDataFrame (the entity id is auto-resolved):
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._geo import read_gdf
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["A", "B"]},
-        geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
-        crs="EPSG:4326",
-    )
-    validated = read_gdf(gdf)
-    validated.attrs["geometrics_geo"]["entity"]
-    ```
     """
     if isinstance(source, gpd.GeoDataFrame):
         gdf = source.copy()
@@ -206,7 +188,7 @@ def read_gdf(
             f"read_gdf: repaired {int(invalid.sum())} invalid geometrie(s) with "
             "shapely make_valid",
             GeometricsWarning,
-            stacklevel=2,
+            stacklevel=find_stack_level(),
         )
 
     # Unique ids: the entity column is the join key to data and weights.
@@ -243,22 +225,6 @@ def resolve_gdf_entity(gdf: gpd.GeoDataFrame, entity: str | None = None) -> str:
         If an explicit ``entity`` is not a column of ``gdf``.
     ValueError
         If no entity can be resolved.
-
-    Examples
-    --------
-    Resolution falls back to the sole non-geometry column:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import Point
-
-    from geometrics._geo import resolve_gdf_entity
-
-    gdf = gpd.GeoDataFrame(
-        {"unit": ["a", "b"]}, geometry=[Point(0, 0), Point(1, 1)], crs="EPSG:4326"
-    )
-    resolve_gdf_entity(gdf)
-    ```
     """
     gdf = ensure_geodataframe(gdf)
     if entity is not None:
@@ -300,22 +266,6 @@ def ensure_metric_crs(
     -------
     geopandas.GeoDataFrame
         A projected copy (or ``gdf`` itself when ``crs`` is ``None``).
-
-    Examples
-    --------
-    Project a geographic lattice to its estimated UTM zone:
-
-    ```python
-    import geopandas as gpd
-    from shapely.geometry import box
-
-    from geometrics._geo import ensure_metric_crs
-
-    gdf = gpd.GeoDataFrame(
-        {"unit": ["a"]}, geometry=[box(78, 20, 78.1, 20.1)], crs="EPSG:4326"
-    )
-    ensure_metric_crs(gdf).crs.is_projected
-    ```
     """
     global _UTM_WARNED
     if crs is None:
@@ -337,7 +287,7 @@ def ensure_metric_crs(
                 "metric distances (pass crs=... to choose a projection; this notice "
                 "appears once per session)",
                 GeometricsWarning,
-                stacklevel=2,
+                stacklevel=find_stack_level(),
             )
             _UTM_WARNED = True
         return gdf.to_crs(utm)
@@ -384,6 +334,11 @@ def _restrict_weights(
     w_out.transform = transform
     meta = dict(getattr(w, "geometrics_meta", {}) or {})
     if meta:
+        spec = meta.get("spec")
+        if isinstance(spec, str) and spec.endswith(f", n={meta.get('n', w.n)}"):
+            # the spec ends with the unit count (make_weights' ", n=520"): restate it
+            spec = spec[: spec.rindex(", n=")] + f", n={w_out.n} of {w.n}"
+            meta["spec"] = spec
         meta["n"] = w_out.n
         w_out.geometrics_meta = meta
     note = (
@@ -494,7 +449,7 @@ def _align_cross_section(
                 f"gdf.{gdf_entity} ids — matched after string normalization "
                 "(str.strip on both sides)"
             )
-            warnings.warn(msg, GeometricsWarning, stacklevel=3)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
         else:
             raise ValueError(
@@ -517,7 +472,7 @@ def _align_cross_section(
                 f"{len(gdf_only)} gdf id(s) not in df (e.g. {_first_ids(sorted(gdf_only, key=str))})"
             )
         msg = f"{func}: unmatched ids — " + "; ".join(parts)
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     # (e) output rows in gdf order, complete-case on cols.
@@ -540,7 +495,7 @@ def _align_cross_section(
             f"{func}: dropped {dropped} of {n_matched} matched unit(s) with missing "
             f"values in {cols}"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     # (f) enough complete observations to estimate anything.
@@ -645,7 +600,7 @@ def _align_panel_wide(
             f"{func}: {len(extra)} df entit(ies) not in the geometry were ignored "
             f"(e.g. {_first_ids(sorted(extra, key=str))})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     wide = sub.pivot(index=entity, columns=time, values=var)
@@ -783,7 +738,7 @@ def _align_panel_long(
             f"{func}: dropped {int(no_key.sum())} row(s) with a missing {entity!r} or "
             f"{time!r}"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
         sub = sub.loc[~no_key]
 
@@ -804,7 +759,7 @@ def _align_panel_long(
         n_extra = int(sub.duplicated(subset=[entity, time]).sum())
         sub = sub.drop_duplicates(subset=[entity, time], keep="first")
         msg = f"{func}: dropped {n_extra} exact duplicate ({entity!r}, {time!r}) row(s)"
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     keys = sub[entity]
@@ -817,7 +772,7 @@ def _align_panel_long(
                 f"{func}: no exact overlap between df.{entity} and the weights ids — "
                 "matched after string normalization (str.strip on both sides)"
             )
-            warnings.warn(msg, GeometricsWarning, stacklevel=3)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
         else:
             raise ValueError(
@@ -832,7 +787,7 @@ def _align_panel_long(
             f"{func}: ignored {len(extra)} df entit(ies) that are not in the weights "
             f"(e.g. {_first_ids(sorted(extra, key=str))})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
         sub = sub.loc[~sub[entity].isin(extra)]
 
@@ -848,7 +803,7 @@ def _align_panel_long(
             f"{func}: dropped {len(empty)} period(s) without a single complete "
             f"observation (e.g. {_first_ids(empty)})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
         grid = pd.MultiIndex.from_product([w_ids, periods], names=[entity, time])
         full = full.reindex(grid)
@@ -866,7 +821,7 @@ def _align_panel_long(
             f"unit(s) with a missing period or value in {cols} (e.g. "
             f"{_first_ids(dropped)})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if len(kept) < min_units:
         raise ValueError(
@@ -883,7 +838,7 @@ def _align_panel_long(
             f"{func}: {len(islands)} unit(s) have no neighbors in the weights (e.g. "
             f"{_first_ids(islands)}) — their spatial lags are zero"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     panel = full.loc[kept].reset_index()

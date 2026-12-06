@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import apply_default_layout, color_for, ink
 from geometrics._types import SandboxResult
 from geometrics.sandbox._dgp import dense_w, lattice_gdf, queen_w_from_gdf, solve_sar
 from geometrics.sandbox._validate import check_float, check_int
@@ -99,15 +99,6 @@ def learn_spatial_spillovers(
     SandboxResult
         ``df`` (direct/indirect/total, estimated vs true), ``fig``, ``summary``,
         ``topic`` and the simulated cross-section in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_spatial_spillovers(rho=0.7)
-    res.df
-    ```
     """
     from geometrics.spatial_models import analyze_spatial_model
 
@@ -128,7 +119,7 @@ def learn_spatial_spillovers(
         "x",
         gdf=gdf,
         w=w,
-        model="durbin",
+        model="sdm",
         n_draws=n_draws,
         seed=seed,
         entity="unit",
@@ -240,15 +231,6 @@ def learn_omitted_spatial_lag(
     SandboxResult
         ``df`` (OLS vs SAR vs true coefficient), ``fig``, ``summary``, ``topic`` and
         the simulated cross-section in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_omitted_spatial_lag(rho=0.7)
-    print(res.summary["ols_coef"], res.summary["sar_beta"])
-    ```
     """
     from geometrics.spatial_models import analyze_spatial_model
 
@@ -263,7 +245,7 @@ def learn_omitted_spatial_lag(
     )
     common = {"gdf": gdf, "w": w, "entity": "unit", "time": "year", "seed": seed}
     ols = analyze_spatial_model(data, "y", "x", model="ols", **common)
-    sar = analyze_spatial_model(data, "y", "x", model="lag", **common)
+    sar = analyze_spatial_model(data, "y", "x", model="sar", **common)
 
     def _coef(res) -> float:
         return float(res.df.loc[res.df["term"] == "x", "estimate"].iloc[0])
@@ -287,7 +269,7 @@ def learn_omitted_spatial_lag(
     fig.add_hline(
         y=float(beta),
         line_dash="dash",
-        line_color="rgba(0,0,0,0.5)",
+        line_color=ink(0.5),
         annotation_text="planted β",
     )
     apply_default_layout(

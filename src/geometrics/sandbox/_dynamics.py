@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from geometrics._theme import apply_default_layout, color_for
+from geometrics._theme import apply_default_layout, color_for, ink
 from geometrics._types import SandboxResult
 from geometrics.sandbox._dgp import (
     dense_w,
@@ -83,15 +83,6 @@ def learn_markov_chains(
     SandboxResult
         ``df`` (one row per matrix cell, planted vs estimated), ``fig``, ``summary``,
         ``topic`` and the simulated panel in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_markov_chains(n_units=200)
-    print(res.summary["max_abs_error"])
-    ```
     """
     from geometrics.distribution_dynamics import (
         _import_giddy,
@@ -221,15 +212,6 @@ def learn_spatial_markov(
     SandboxResult
         ``df`` (upward/stay/downward probabilities of the middle state by neighbor
         class), ``fig``, ``summary``, ``topic`` and the simulated panel in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_spatial_markov(contextual=0.25)
-    print(res.summary["lr_p"], res.summary["contextual_gap_est"])
-    ```
     """
     from geometrics.distribution_dynamics import _import_giddy, analyze_spatial_markov
 
@@ -316,7 +298,7 @@ def learn_spatial_markov(
     fig.add_hline(
         y=pooled_up,
         line_dash="dash",
-        line_color="rgba(0,0,0,0.5)",
+        line_color=ink(0.5),
         annotation_text="pooled (ignoring neighbors)",
         # Left end clears the tall right-hand bar that otherwise sits under the label.
         annotation_position="top left",

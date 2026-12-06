@@ -70,15 +70,6 @@ def learn_theil_decomposition(
     SandboxResult
         ``df`` (per gap: Theil, between, within, estimated and true between share),
         ``fig``, ``summary``, ``topic`` and the simulated panel in ``data``.
-
-    Examples
-    --------
-    ```python
-    import geometrics as gm
-
-    res = gm.learn_theil_decomposition(within_sd=0.3)
-    res.df[["gap", "between_share_est", "between_share_true"]]
-    ```
     """
     from scipy.stats import norm
 

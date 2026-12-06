@@ -3,6 +3,16 @@ title: "The India case study"
 subtitle: "Regional growth, convergence, and spatial spillovers — a reproducible view from outer space"
 ---
 
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">✨ <strong>Run this article as a notebook</strong> — no install needed.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/india_case_study.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-explore.streamlit.app/" target="_blank" rel="noopener">🗺️ Explore app</a>
+  </div>
+</div>
+```
+
 This article replicates and extends the analysis of *"Regional growth, convergence,
 and spatial spillovers in India"*
 ([Mendez, Kabiraj & Li](https://github.com/quarcs-lab/project2025s-py); building on
@@ -22,6 +32,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_india()
 df = gm.set_labels(df, df_dict, set_panel=True)
@@ -45,6 +56,7 @@ The paper's weights are 6 nearest neighbors (built, like the paper, on plain
 lon/lat centroids — pass `crs=None`; the geometrics default would project first):
 
 ```{python}
+#| classes: gm-wide
 w = gm.make_weights(gdf, method="knn", k=6, crs=None)
 
 lisa_initial = gm.explore_lisa_cluster_map(
@@ -65,6 +77,7 @@ print(f"High-High districts: {lisa_initial.n_hh}, "
 And so is growth:
 
 ```{python}
+#| classes: gm-wide
 growth_lisa = gm.explore_lisa_cluster_map(
     df.query("year == 1996"), "growth_ntl_pc_9610", gdf=gdf, w=w
 )
@@ -133,7 +146,7 @@ sdm.fig
 ```
 
 ```{python}
-print(sdm.interpret())
+display(Markdown(sdm.interpret()))
 ```
 
 ## Which spatial model do the data ask for?
@@ -226,7 +239,7 @@ smk.fig
 ```
 
 ```{python}
-print(smk.interpret())
+display(Markdown(smk.interpret()))
 ```
 
 ## Regional inequality
@@ -245,7 +258,7 @@ theil.fig
 ```
 
 ```{python}
-print(theil.interpret())
+display(Markdown(theil.interpret()))
 ```
 
 ## Convergence clubs

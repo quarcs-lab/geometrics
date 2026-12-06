@@ -21,11 +21,13 @@ from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._labels import resolve_label
 from geometrics._mapping import _class_labels, _wgs84_simplified, classified_map
 from geometrics._panel import resolve_entity_name, resolve_panel
+from geometrics._theme import themed
 from geometrics._types import ChoroplethMapResult
 from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -86,6 +88,7 @@ def _class_column(
     return pd.Series([labels[i] for i in yb], dtype="object")
 
 
+@themed
 def explore_choropleth_map(
     df: pd.DataFrame,
     var: str,
@@ -98,9 +101,10 @@ def explore_choropleth_map(
     scheme: str | None = "fisherjenks",
     k: int = 5,
     bins: Sequence[float] | None = None,
-    tiles: str | None = "carto-positron",
+    tiles: str | None = "auto",
     hover: str | Sequence[str] | None = None,
     simplify: float | str | None = "auto",
+    theme: str | None = None,
     title: str | None = None,
 ) -> ChoroplethMapResult:
     """Map one variable across entities as a classed (or continuous) choropleth.
@@ -135,13 +139,18 @@ def explore_choropleth_map(
     bins
         Explicit upper class bounds (overrides ``scheme`` / ``k``).
     tiles
-        MapLibre base-map style (default ``"carto-positron"``) or ``None`` for the
-        vector backend (deterministic PNG export).
+        MapLibre base-map style: ``"auto"`` (default) uses the active theme's
+        base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any other
+        name picks that style, and ``None`` draws the vector backend (deterministic
+        PNG export).
     hover
         Extra ``df`` column(s) appended to the hover box.
     simplify
         Geometry simplification: ``"auto"`` (metric tolerance = max bounding-box
         dimension / 2000), a float tolerance in meters, or ``None`` to disable.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title. Defaults to the variable label plus the mapped period.
 
@@ -151,35 +160,6 @@ def explore_choropleth_map(
         Frozen result with ``df`` (entity, value, class label), ``fig``,
         ``gdf_plotted`` (the WGS84 geometry actually drawn, value and class
         attached), the applied ``bins``, and ``notes``.
-
-    Examples
-    --------
-    Map a small two-period panel (latest period by default):
-
-    ```python
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.maps import explore_choropleth_map
-
-    gdf = gpd.GeoDataFrame(
-        {"region": ["a", "b", "c", "d"]},
-        geometry=[box(i % 2, i // 2, i % 2 + 1, i // 2 + 1) for i in range(4)],
-        crs="EPSG:4326",
-    )
-    df = pd.DataFrame(
-        {
-            "region": ["a", "b", "c", "d"] * 2,
-            "year": [2000] * 4 + [2010] * 4,
-            "gdppc": [1.0, 2.0, 3.0, 4.0, 1.5, 2.5, 3.5, 4.5],
-        }
-    )
-    res = explore_choropleth_map(
-        df, "gdppc", gdf=gdf, entity="region", time="year", k=2, tiles=None
-    )
-    print(res.period, res.bins)
-    ```
     """
     df = ensure_dataframe(df)
     gdf = ensure_geodataframe(gdf, func=_FUNC)
@@ -200,7 +180,9 @@ def explore_choropleth_map(
     notes: list[str] = []
     if animate and period is not None:
         message = "period= is ignored when animate=True (all periods are drawn)"
-        warnings.warn(f"{_FUNC}: {message}", GeometricsWarning, stacklevel=2)
+        warnings.warn(
+            f"{_FUNC}: {message}", GeometricsWarning, stacklevel=find_stack_level()
+        )
         notes.append(message)
         period = None
 
@@ -248,7 +230,9 @@ def explore_choropleth_map(
         message = (
             f"period not specified — mapping the latest period ({resolved_period})"
         )
-        warnings.warn(f"{_FUNC}: {message}", GeometricsWarning, stacklevel=2)
+        warnings.warn(
+            f"{_FUNC}: {message}", GeometricsWarning, stacklevel=find_stack_level()
+        )
         notes.append(message)
 
     plotted = _wgs84_simplified(cross, gdf_entity, simplify, func=_FUNC)

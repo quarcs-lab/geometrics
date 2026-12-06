@@ -1,0 +1,12 @@
+{
+  "hash": "68a5afb330bd84e9f409779f96a6b308",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: clear_cache\n---\n\n\n\n<!-- geometrics-reference-colab -->\n::: {.gm-ref-actions}\n[Open in Colab](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/reference/clear_cache.ipynb){.gm-btn .gm-btn--colab .gm-btn--sm data-gm-notebook=\"usage\" target=\"_blank\" rel=\"noopener\"} [Verify in Colab](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/reference/verification/clear_cache.ipynb){.gm-btn .gm-btn--verify .gm-btn--sm target=\"_blank\" rel=\"noopener\"}\n:::\n<!-- /geometrics-reference-colab -->\n\n```{.python .gm-signature}\ndata.clear_cache()\n```\n\nRemove the local cache of downloaded case-study files.\n\nDeletes the pooch cache directory used by the loaders (the OS cache\ndirectory for ``geometrics``, or the directory named by the\n``GEOMETRICS_DATA_DIR`` environment variable). The next loader call\ndownloads the files again.\n\n<!-- geometrics-reference-example -->\n## Example {.doc-section .doc-section-example}\n\nSee what clearing the download cache does using a temporary directory. The notebook never deletes your existing cache.\n\n\n::: {#2168dcb6 .cell execution_count=1}\n``` {.python .cell-code}\nimport geometrics as gm\nfrom IPython.display import Markdown, display\n\nimport os\nimport subprocess\nimport sys\nfrom tempfile import TemporaryDirectory\n\ncheck = \"\"\"\nfrom pathlib import Path\nimport os\nfrom geometrics.data import clear_cache, load_india_states\n\ncache = Path(os.environ[\"GEOMETRICS_DATA_DIR\"])\nload_india_states()\nprint(\"Downloaded files:\", len(list(cache.rglob(\"*\"))))\nassert any(cache.iterdir())\nclear_cache()\nassert not cache.exists()\nprint(\"The temporary cache is gone. Next load downloads the files again.\")\n\"\"\"\nwith TemporaryDirectory() as scratch:\n    cache = os.path.join(scratch, \"geometrics-demo\")\n    subprocess.run(\n        [sys.executable, \"-c\", check],\n        env={**os.environ, \"GEOMETRICS_DATA_DIR\": cache}, check=True,\n    )\n```\n\n::: {.cell-output .cell-output-stdout}\n```\nDownloaded files: 4\nThe temporary cache is gone. Next load downloads the files again.\n```\n:::\n:::\n\n\n<!-- /geometrics-reference-example -->\n\n",
+    "supporting": [
+      "clear_cache_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}

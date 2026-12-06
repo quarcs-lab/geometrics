@@ -125,7 +125,7 @@ def test_end_to_end_matches_xsmle_through_the_public_api():
 
     w, df, df_dict = load_cigarettes()
     df = set_labels(df, df_dict, set_panel=True)
-    res = analyze_spatial_panel_model(df, w=w, fe_type="ind", vceeffects="dm")
+    res = analyze_spatial_panel_model(df, w=w, fe_type="ind", impacts_vcov="dm")
     target = estimates("cig_sdm_ind")
     np.testing.assert_allclose(res.df["estimate"], target["b"], rtol=2e-6, atol=1e-9)
     np.testing.assert_allclose(res.df["se"], target["se"], rtol=2e-6)

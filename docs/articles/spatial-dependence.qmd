@@ -3,6 +3,16 @@ title: "Spatial dependence and LISA"
 subtitle: "Who counts as a neighbor, whether the map clusters, and where"
 ---
 
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">✨ <strong>Run this article as a notebook</strong> — no install needed.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/spatial_dependence.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-explore.streamlit.app/" target="_blank" rel="noopener">🗺️ Explore app</a>
+  </div>
+</div>
+```
+
 Every spatial statistic answers a question *relative to a definition of
 neighborhood*. This article walks the exploratory spatial data analysis (ESDA)
 arc on the bundled India case study — 520 districts observed by satellite
@@ -16,6 +26,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_india()
 df = gm.set_labels(df, df_dict, set_panel=True)
@@ -33,7 +44,7 @@ regression are defined *conditional on the chosen W*. The built-in explainer
 says it best:
 
 ```{python}
-print(gm.explain("spatial_weights").to_markdown()[:800], "...")
+display(Markdown(gm.explain("spatial_weights").to_markdown()))
 ```
 
 ## Building weights: `make_weights`
@@ -96,7 +107,7 @@ is available as `conn.fig_hist` (trivially a spike at 6 for k-NN weights, more
 informative for contiguity).
 
 ```{python}
-print(conn.interpret())
+display(Markdown(conn.interpret()))
 ```
 
 ## Is initial luminosity clustered? The Moran scatterplot
@@ -125,7 +136,7 @@ paper reports. Most districts sit in the two clustering quadrants:
 ```{python}
 print(moran.df["quadrant"].value_counts().to_string())
 print()
-print(moran.interpret())
+display(Markdown(moran.interpret()))
 ```
 
 ## Where does it cluster? LISA
@@ -136,12 +147,13 @@ pseudo p-value; districts significant at `alpha` receive their quadrant's
 cluster label, everything else is "Not significant":
 
 ```{python}
+#| classes: gm-wide
 lisa = gm.explore_lisa_cluster_map(df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996)
 lisa.fig
 ```
 
 ```{python}
-print(lisa.interpret())
+display(Markdown(lisa.interpret()))
 ```
 
 The picture matches the literature: a bright **High-High belt** and a dim
@@ -187,7 +199,7 @@ mot.fig
 ```
 
 ```{python}
-print(mot.interpret())
+display(Markdown(mot.interpret()))
 ```
 
 The answer is: **strong throughout, but not strengthening**. Moran's I for
@@ -197,12 +209,26 @@ feature of India's economic geography over the window, not a trend.
 
 ## A caveat, and where next
 
-LISA runs one permutation test **per district** — 520 tests here, with no
-multiple-testing adjustment, so at `alpha = 0.05` roughly 26 "significant"
-districts would be expected even under complete spatial randomness. Treat the
-cluster map as *descriptive* of where dependence concentrates (the alpha
-sensitivity table above is the practical check), not as 520 confirmatory
-hypothesis tests. The same warning is built into `lisa.interpret()`.
+LISA runs one permutation test **per district** — 520 tests here. Without a
+multiple-testing adjustment (the default), at `alpha = 0.05` roughly 26
+"significant" districts would be expected even under complete spatial randomness.
+`adjust="fdr"` corrects for that: it keeps the expected share of false discoveries
+among the flagged districts at 5% (Benjamini–Hochberg). `adjust="bonferroni"` is
+stricter still: it bounds the chance of even one false flag, and with 999
+permutations it can flag nothing (a permutation p-value is never below 1/1000).
+
+```{python}
+lisa_fdr = gm.explore_lisa_cluster_map(
+    df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996, adjust="fdr"
+)
+n = len(lisa.df)
+print(f"significant at 5%: {n - lisa.n_ns} unadjusted, {n - lisa_fdr.n_ns} with FDR")
+```
+
+Even after the correction, the cores remain. Treat the cluster map as
+*descriptive* of where dependence concentrates (the alpha sensitivity table and
+the correction are the practical checks), not as 520 confirmatory hypothesis
+tests. The same advice is built into `lisa.interpret()`.
 
 Detecting dependence is the exploratory half. Modeling it — letting growth
 respond to neighbors' outcomes and characteristics, and decomposing

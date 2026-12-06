@@ -36,12 +36,18 @@ from plotly.subplots import make_subplots
 from geometrics._geo import _align_panel_wide
 from geometrics._labels import resolve_label
 from geometrics._panel import resolve_panel
-from geometrics._theme import active_sequential_scale, apply_default_layout
+from geometrics._theme import (
+    active_sequential_scale,
+    apply_default_layout,
+    style_gt,
+    themed,
+)
 from geometrics._types import MarkovTransitionsResult, SpatialMarkovResult
 from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -109,7 +115,7 @@ def _panel_wide(
             f"{func}: kept the first of {int(dup.sum())} duplicate "
             f"({entity!r}, {time!r}) row(s)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     ids = list(dict.fromkeys(sub[entity].dropna()))
@@ -184,7 +190,7 @@ def _discretize(
                 f"{func}: the pooled {scheme} classification produced {k_eff} "
                 f"classes instead of the requested {k} (ties in the data)"
             )
-            warnings.warn(msg, GeometricsWarning, stacklevel=3)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
     return class_ids, k_eff, scheme, notes
 
@@ -246,6 +252,7 @@ def _transition_heatmap(
     return trace
 
 
+@themed
 def analyze_markov_transitions(
     df: pd.DataFrame,
     var: str,
@@ -257,6 +264,7 @@ def analyze_markov_transitions(
     bins: Sequence[float] | None = None,
     per_period: bool = True,
     relative: bool = False,
+    theme: str | None = None,
     title: str | None = None,
 ) -> MarkovTransitionsResult:
     r"""Estimate a discrete Markov chain of movement between distribution states.
@@ -295,6 +303,9 @@ def analyze_markov_transitions(
     relative
         Divide ``var`` by its cross-sectional mean per period first (so 1.0 marks the
         period average). Default ``False``.
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title (a default naming the variable is used when ``None``).
 
@@ -325,30 +336,6 @@ def analyze_markov_transitions(
     ``prais`` is measure ``"D"`` (the determinant index :math:`1 - |\det P|`), and
     ``bartholomew`` is measure ``"B1"`` (the trace index weighted by the first period's
     observed state distribution).
-
-    Examples
-    --------
-    Three groups of regions that keep their income rank from year to year:
-
-    ```python
-    import numpy as np
-    import pandas as pd
-
-    from geometrics.distribution_dynamics import analyze_markov_transitions
-
-    rng = np.random.default_rng(0)
-    units = [f"r{i}" for i in range(9)]
-    base = np.repeat([1.0, 2.0, 3.0], 3)
-    df = pd.DataFrame(
-        [
-            {"region": u, "year": y, "income": b + rng.normal(0, 0.5)}
-            for y in (2000, 2001, 2002, 2003)
-            for u, b in zip(units, base)
-        ]
-    )
-    res = analyze_markov_transitions(df, "income", entity="region", time="year", k=3)
-    res.p.round(2)
-    ```
     """
     func = "analyze_markov_transitions"
     df = ensure_dataframe(df)
@@ -418,14 +405,14 @@ def analyze_markov_transitions(
             f"{func}: state(s) {empty_rows} were never observed as an origin — their "
             "transition row was filled as absorbing (probability 1 of staying)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if degenerate:
         msg = (
             f"{func}: the chain is reducible (multiple recurrent classes), so a "
             "single ergodic steady-state distribution does not exist — reported as NaN"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     p = pd.DataFrame(p_arr, index=list(states), columns=list(states))
@@ -504,7 +491,7 @@ def analyze_markov_transitions(
     # Great Tables cannot format infinities (absorbing-state sojourn times): show NA.
     summary["value"] = summary["value"].replace([np.inf, -np.inf], np.nan)
     gt = (
-        GT(summary, groupname_col="section")
+        style_gt(GT(summary, groupname_col="section"))
         .tab_header(title=f"Markov transition summary — {var_label}", subtitle=subtitle)
         .cols_label(measure="Measure", value="Value")
         .fmt_number(columns="value", decimals=3)
@@ -530,6 +517,7 @@ def analyze_markov_transitions(
     )
 
 
+@themed
 def analyze_spatial_markov(
     df: pd.DataFrame,
     var: str,
@@ -542,6 +530,7 @@ def analyze_spatial_markov(
     m: int | None = None,
     fixed: bool = True,
     relative: bool = True,
+    theme: str | None = None,
     title: str | None = None,
 ) -> SpatialMarkovResult:
     """Estimate a spatial Markov chain: transitions conditioned on the neighbors' state.
@@ -581,6 +570,9 @@ def analyze_spatial_markov(
     relative
         Divide ``var`` by its cross-sectional mean per period first (default ``True``,
         the distribution-dynamics convention for income data).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
         Figure title (a default naming the variable is used when ``None``).
 
@@ -604,38 +596,6 @@ def analyze_spatial_markov(
     ValueError
         If ``k < 2`` or ``m < 2``, the panel is unbalanced, fewer than two periods are
         observed, or the weights ids do not match the geometry.
-
-    Examples
-    --------
-    A 3x3 lattice where income levels follow a smooth spatial gradient:
-
-    ```python
-    import geopandas as gpd
-    import numpy as np
-    import pandas as pd
-    from shapely.geometry import box
-
-    from geometrics.distribution_dynamics import analyze_spatial_markov
-    from geometrics.weights import make_weights
-
-    cells = [box(x, y, x + 1, y + 1) for y in range(3) for x in range(3)]
-    gdf = gpd.GeoDataFrame(
-        {"region": [f"r{i}" for i in range(9)]}, geometry=cells, crs="EPSG:4326"
-    )
-    w = make_weights(gdf, method="queen")
-    rng = np.random.default_rng(1)
-    df = pd.DataFrame(
-        [
-            {"region": f"r{i}", "year": y, "income": 1.0 + i / 4 + rng.normal(0, 0.3)}
-            for y in (2000, 2001, 2002, 2003)
-            for i in range(9)
-        ]
-    )
-    res = analyze_spatial_markov(
-        df, "income", gdf=gdf, w=w, entity="region", time="year", k=2, m=2
-    )
-    res.p_global.round(2)
-    ```
     """
     func = "analyze_spatial_markov"
     df = ensure_dataframe(df)
@@ -726,7 +686,7 @@ def analyze_spatial_markov(
             f"{func}: the LR / Q homogeneity tests could not be (fully) computed — "
             "some conditional transition matrices are too sparse (degenerate cells)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     # Steady states per neighbor class; giddy returns a list / object array when a
@@ -751,7 +711,7 @@ def analyze_spatial_markov(
             f"{func}: no unique ergodic distribution for {degenerate_lags} (the "
             "conditional chain is reducible) — reported as NaN"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     steady_states = pd.DataFrame(
         np.vstack(steady_rows), index=lag_labels, columns=list(states)
@@ -828,7 +788,7 @@ def analyze_spatial_markov(
         ]
     )
     gt = (
-        GT(tests)
+        style_gt(GT(tests))
         .tab_header(
             title=f"Spatial homogeneity tests — {var_label}",
             subtitle=(
