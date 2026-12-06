@@ -97,11 +97,10 @@ EXAMPLES = {
         "print(result.interpret())\ndisplay(result.fig)",
     ),
     "explore_lisa_cluster_map": result(
-        "Map local clusters of initial log lights per person. Treat local significance as exploratory; change the weights or permutation count to check sensitivity.",
+        "Map local clusters of initial log lights per person beside the Moran scatterplot; one legend shows or hides a cluster type in both panels. adjust=\"fdr\" controls the false-discovery rate across all districts. Treat local significance as exploratory; change the weights or the correction to check sensitivity.",
         INDIA_W,
         """gm.explore_lisa_cluster_map(
-    df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996,
-    permutations=99, tiles=None,
+    df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996, adjust="fdr",
 )""",
         "print(result.interpret())\ndisplay(result.fig)",
     ),

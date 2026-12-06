@@ -191,16 +191,22 @@ class LisaClusterMapResult(Interpretable):
     """Result of :func:`geometrics.explore_lisa_cluster_map`.
 
     ``df`` holds one row per entity (``entity``, ``value``, ``lag``, ``local_i``,
-    ``quadrant``, ``p_sim``, ``cluster``) where ``cluster`` is the significance-masked
-    label (High-High, Low-Low, Low-High, High-Low, or Not significant at ``alpha``).
-    ``fig`` is the cluster map; ``fig_scatter`` the quadrant-colored Moran scatterplot.
-    ``moran_i`` / ``p_sim_global`` report the accompanying global test, and the ``n_*``
-    counts tally entities per significant cluster class (``n_ns`` = not significant).
+    ``quadrant``, ``p_sim``, ``p_adj``, ``cluster``) where ``cluster`` is the
+    significance-masked label (High-High, Low-Low, Low-High, High-Low, or Not
+    significant): ``p_adj < alpha``, with ``p_adj`` the ``p_sim`` adjusted for multiple
+    testing by ``adjust`` (``None``: unadjusted, ``p_adj == p_sim``; ``"fdr"``:
+    Benjamini-Hochberg; ``"bonferroni"``). ``fig`` is what ``panels`` asked for (by
+    default the Moran scatterplot and the cluster map side by side, linked through
+    their legend); ``fig_map`` is the cluster map alone and ``fig_scatter`` the
+    cluster-colored Moran scatterplot alone. ``moran_i`` / ``p_sim_global`` report the
+    accompanying global test, and the ``n_*`` counts tally entities per significant
+    cluster class (``n_ns`` = not significant).
     """
 
     df: pd.DataFrame
     fig: go.Figure
     fig_scatter: go.Figure
+    fig_map: go.Figure
     moran_i: float
     p_sim_global: float
     alpha: float
@@ -213,6 +219,7 @@ class LisaClusterMapResult(Interpretable):
     var: str
     period: Any
     w_spec: str
+    adjust: str | None = None
     notes: tuple[str, ...] = ()
 
     def interpret(self, *, lang: str = "en") -> str:

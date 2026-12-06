@@ -124,6 +124,7 @@ def page_autocorrelation(active: Active) -> None:
             period=period,
             permutations=int(permutations),
             alpha=float(alpha),
+            panels="map",  # the Moran scatter is already on this page
         )
     )
     if lisa is not None:

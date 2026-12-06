@@ -168,6 +168,48 @@ def _center_zoom(bounds: ArrayLike) -> tuple[dict[str, float], float]:
     return center, float(min(max(zoom, 0.0), 14.0))
 
 
+def _center_zoom_fit(
+    bounds: ArrayLike, *, room: tuple[float, float], pad: float = 0.1
+) -> tuple[dict[str, float], float]:
+    """Compute a MapLibre ``center`` / ``zoom`` fitting ``bounds`` into ``room`` pixels.
+
+    A web map at zoom ``z`` draws the world ``512 * 2**z`` pixels wide, so the zoom that
+    fits a span into a panel of ``room = (width, height)`` pixels follows from the span
+    in longitude and, for the height, in Web-Mercator latitude. ``pad`` zooms out by
+    that much to leave a margin (0.1 draws the units at about 93% of the binding side).
+    Used where a map shares a figure with other panels, so its view cannot be derived
+    from the whole figure's size.
+    """
+    minx, miny, maxx, maxy = (float(b) for b in np.asarray(bounds, dtype=float))
+
+    def mercator(lat: float) -> float:
+        lat = min(max(lat, -85.0), 85.0)
+        return math.degrees(math.log(math.tan(math.pi / 4.0 + math.radians(lat) / 2.0)))
+
+    low, high = mercator(miny), mercator(maxy)
+    middle = math.degrees(
+        2.0 * math.atan(math.exp(math.radians((low + high) / 2.0))) - math.pi / 2.0
+    )
+    center = {"lon": (minx + maxx) / 2.0, "lat": middle}
+    span_lon = max(maxx - minx, 1e-5)
+    span_lat = max(high - low, 1e-5)
+    width, height = room
+    zoom = (
+        min(
+            math.log2(width * 360.0 / (512.0 * span_lon)),
+            math.log2(height * 360.0 / (512.0 * span_lat)),
+        )
+        - pad
+    )
+    return center, float(min(max(zoom, 0.0), 14.0))
+
+
+def _wgs84_bounds(gdf: gpd.GeoDataFrame) -> np.ndarray:
+    """Return ``(minx, miny, maxx, maxy)`` of ``gdf`` in degrees (as-is without a CRS)."""
+    g = gdf.to_crs(4326) if gdf.crs is not None else gdf
+    return np.asarray(g.total_bounds, dtype=float)
+
+
 def _polygon_trace(
     tiles: str | None, **kwargs: Any
 ) -> go.Choroplethmap | go.Choropleth:

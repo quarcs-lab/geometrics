@@ -186,8 +186,18 @@ display(result.fig)""",
 clusters = result.df.set_index("entity")["cluster"]
 assert clusters.loc[units[side + 1]] == "High-High"
 assert clusters.loc[units[6 * side + 6]] == "Low-Low"
+# A false-discovery-rate correction can only remove clusters, never add them.
+fdr = gm.explore_lisa_cluster_map(
+    df, "y", gdf=gdf, w=w, period=2000, permutations=499, seed=42, tiles=None,
+    adjust="fdr",
+)
+flagged = set(result.df.loc[result.df["cluster"] != "Not significant", "entity"])
+flagged_fdr = set(fdr.df.loc[fdr.df["cluster"] != "Not significant", "entity"])
+assert flagged_fdr <= flagged
+assert (fdr.df["p_adj"] >= fdr.df["p_sim"]).all()
+print(f"{len(flagged)} clusters unadjusted, {len(flagged_fdr)} after FDR")
 display(result.fig)""",
-            "Inspect the block edges. Why might a known high cell there fail the local significance filter?",
+            "Inspect the block edges. Why might a known high cell there fail the local significance filter? Then try adjust=\"bonferroni\" with permutations=499: how many cells can still be significant?",
         ),
         "explore_moran_over_time": Check(
             "Moran's I is unchanged by a positive rescaling and a common shift. Each synthetic period rescales the same pattern.",

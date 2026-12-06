@@ -101,7 +101,7 @@ def interpret_lisa_cluster_map(result: Any, *, lang: str = "en") -> str:
     result
         A LISA result exposing ``moran_i``, ``p_sim_global``, ``alpha``,
         ``permutations``, the ``n_hh`` / ``n_ll`` / ``n_hl`` / ``n_lh`` / ``n_ns``
-        counts, ``var``, ``period`` and ``w_spec``.
+        counts, ``var``, ``period``, ``w_spec`` and (optionally) ``adjust``.
     lang
         Language code (only ``"en"`` is shipped).
 
@@ -122,6 +122,39 @@ def interpret_lisa_cluster_map(result: Any, *, lang: str = "en") -> str:
     n_sig = n - n_ns
     var = str(getattr(result, "var", "the variable"))
     w_spec = str(getattr(result, "w_spec", "the spatial weights"))
+    adjust = getattr(result, "adjust", None)
+    permutations = int(getattr(result, "permutations", 0))
+
+    if adjust == "fdr":
+        rule = " after a Benjamini-Hochberg false-discovery-rate adjustment"
+        caveat = (
+            "The FDR adjustment accounts for testing every region at once: among "
+            f"the regions flagged, the expected share of false clusters is at most "
+            f"{alpha:g}. It still treats the regions' tests as roughly independent, "
+            "which neighboring regions are not, so read the map as descriptive of "
+            "where dependence concentrates."
+        )
+    elif adjust == "bonferroni":
+        floor = n / (permutations + 1) if permutations else float("nan")
+        rule = " after a Bonferroni adjustment"
+        caveat = (
+            "The Bonferroni adjustment bounds the chance of even one false cluster "
+            f"at {alpha:g}, which makes it very conservative: genuine clusters can "
+            "go unflagged. With "
+            f"{permutations:,} permutations no region's adjusted p-value can fall "
+            f"below {fmt_num(floor)} (n / (permutations + 1)), so the number of "
+            'permutations limits what can be detected. `adjust="fdr"` is the '
+            "usual, less conservative alternative."
+        )
+    else:
+        rule = ""
+        caveat = (
+            "LISA pseudo p-values are computed region by region without a "
+            "multiple-testing adjustment, so some flagged clusters are expected by "
+            "chance alone: treat borderline clusters cautiously and read the map as "
+            'descriptive of where dependence concentrates. `adjust="fdr"` '
+            "controls the false-discovery rate across all regions."
+        )
 
     global_clause = (
         "consistent with overall clustering of similar values"
@@ -137,16 +170,14 @@ def interpret_lisa_cluster_map(result: Any, *, lang: str = "en") -> str:
         f"{_when(getattr(result, 'period', None))} clusters or stands out, under "
         f"{w_spec}. The accompanying global Moran's I is {fmt_num(moran_i)} "
         f"(pseudo p = {fmt_num(p_global)}), {global_clause}.",
-        f"At the {alpha:g} significance level, {n_sig:,} of {n:,} regions show "
-        f"significant local association: **{n_hh:,} High-High** hot spots (high "
-        f"values surrounded by high neighbors) and **{n_ll:,} Low-Low** cold "
+        f"At the {alpha:g} significance level{rule}, {n_sig:,} of {n:,} regions "
+        f"show significant local association: **{n_hh:,} High-High** hot spots "
+        f"(high values surrounded by high neighbors) and **{n_ll:,} Low-Low** cold "
         f"spots (low surrounded by low) mark clustering, while **{n_hl:,} "
         f"High-Low** and **{n_lh:,} Low-High** regions are spatial outliers that "
         f"break with their surroundings. The remaining {n_ns:,} regions are not "
         "significant — their local pattern is compatible with randomness.",
-        "LISA pseudo p-values are computed region by region without a "
-        "multiple-testing adjustment, so treat borderline clusters cautiously "
-        "and read the map as descriptive of where dependence concentrates.",
+        caveat,
     ]
     return "\n\n".join([*lines, _ASSOC_NOTE])
 
