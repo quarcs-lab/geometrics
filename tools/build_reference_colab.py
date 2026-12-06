@@ -34,9 +34,9 @@ BUTTONS = {
 }
 REPO = "quarcs-lab/geometrics"
 SITE = "https://quarcs-lab.github.io/geometrics"
-# Tested package revision: the v0.2.1 release commit (adds the spatial panel model).
+# Tested package revision: the v0.2.2 release commit (dark theme, LISA adjust/panels).
 # Update the pin and execute the reference notebooks when their examples change API.
-PACKAGE_REF = "dca35e7fa1089d4a20e41ba4b1243ea72ccc3ca2"
+PACKAGE_REF = "3e8aa56f45e5ddce8858bbb48dae6537906f327c"
 OPENING = "<!-- geometrics-reference-colab -->"
 CLOSING = "<!-- /geometrics-reference-colab -->"
 EXAMPLE_OPENING = "<!-- geometrics-reference-example -->"
