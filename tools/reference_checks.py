@@ -282,7 +282,7 @@ display(result.fig)""",
             "Simulate a Durbin model and compute the true impact matrix analytically. With noise, recover the impacts to a stated tolerance, not exactly.",
             SDM,
             """result = gm.analyze_spatial_model(
-    df, "y", ["x"], gdf=gdf, w=w, model="durbin", n_draws=300,
+    df, "y", ["x"], gdf=gdf, w=w, model="sdm", n_draws=300,
 )
 impacts = result.impacts.iloc[0]
 true_direct = np.trace(S) / len(S)
@@ -312,7 +312,7 @@ for t in range(periods):
 df = gm.set_panel(pd.concat(rows, ignore_index=True), entity="unit", time="year")
 """,
             """result = gm.analyze_spatial_panel_model(
-    df, "y", ["x"], gdf=gdf, w=w, fe_type="both", leeyu=True, vceeffects="dm",
+    df, "y", ["x"], gdf=gdf, w=w, fe_type="both", leeyu=True, impacts_vcov="dm",
 )
 est = result.df.set_index(["equation", "term"])
 truth = {("Main", "x"): beta, ("Wx", "x"): theta, ("Spatial", "rho"): rho}
@@ -339,7 +339,7 @@ print(result.recommendation)
 display(result.df)
 lag_row = result.df[result.df["test"] == "robust_lm_lag"]
 assert len(lag_row) == 1 and float(lag_row["p"].iloc[0]) < 0.05
-assert result.recommendation == "lag"''',
+assert result.recommendation == "sar"''',
             "Set rho to zero and compare the diagnostics. A significance test can still reject by chance in some samples.",
         ),
         "analyze_spatial_model_by_weights": Check(
@@ -348,7 +348,7 @@ assert result.recommendation == "lag"''',
             """queen = gm.make_weights(gdf, method="queen")
 result = gm.analyze_spatial_model_by_weights(
     df, "y", ["x"], gdf=gdf, weights={"rook": w, "queen": queen},
-    baseline="rook", model="durbin", n_draws=300,
+    baseline="rook", model="sdm", n_draws=300,
 )
 true_direct = np.trace(S) / len(S)
 true_total = S.sum(axis=1).mean()

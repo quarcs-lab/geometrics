@@ -8,8 +8,9 @@ period at a time. With a panel, fixed effects can absorb everything about a regi
 that does not change over time, and everything about a period that hits all regions
 alike. `analyze_spatial_panel_model` estimates the fixed-effects spatial panel models
 of Belotti, Hughes and Piano Mortari (2017), the Stata `xsmle` command, by maximum
-likelihood. Its option names follow `xsmle` (`model=`, `fe_type=`, `leeyu=`, `dlag=`,
-`durbin=`, `vce=`, `vceeffects=`).
+likelihood. Its options mirror `xsmle`'s: `model=`, `fe_type=`, `leeyu=`, `dlag=` and
+`durbin=` keep their Stata names, and `vcov=` / `impacts_vcov=` are Stata's `vce()` /
+`vceeffects()`.
 
 This article re-runs the workflow of the
 [Stata spatial panel tutorial](https://carlos-mendez.org/tutorials/stata_sp_regression_panel/)
@@ -116,7 +117,7 @@ With unit effects the two implementations solve the same problem, and they agree
 every printed digit, standard errors included:
 
 ```{python}
-sdm_ind = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", vceeffects="dm")
+sdm_ind = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", impacts_vcov="dm")
 print(f"log-likelihood: {sdm_ind.log_likelihood:.4f} (xsmle {xsmle_ll('cig_sdm_ind'):.4f})")
 vs_xsmle(sdm_ind, "cig_sdm_ind")
 ```
@@ -131,7 +132,7 @@ variances to about six significant digits.
 Adding period effects:
 
 ```{python}
-sdm = gm.analyze_spatial_panel_model(df, w=w, fe_type="both", vceeffects="dm")
+sdm = gm.analyze_spatial_panel_model(df, w=w, fe_type="both", impacts_vcov="dm")
 sdm.gt
 ```
 
@@ -173,7 +174,7 @@ sdm.fig
 sdm.impacts.round(4)
 ```
 
-`vceeffects="sim"` (the default) draws standard errors by Monte Carlo from the
+`impacts_vcov="sim"` (the default) draws standard errors by Monte Carlo from the
 estimated variance. `"dm"` uses the delta method, which is deterministic and
 matches `xsmle`'s `vceeffects(dm)`. The point estimates are the impacts at the
 estimates either way. `xsmle`'s `vceeffects(sim)` instead prints the mean of its
@@ -212,7 +213,7 @@ transformation. With unit effects it is identical to `xsmle`'s `leeyu` option: t
 coefficients stay the same, $\sigma^2$ is scaled by $T/(T-1)$ and $N = n(T-1)$.
 
 ```{python}
-ly_ind = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", leeyu=True, vceeffects="dm")
+ly_ind = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", leeyu=True, impacts_vcov="dm")
 vs_xsmle(ly_ind, "cig_sdm_ind_leeyu")
 ```
 
@@ -221,7 +222,7 @@ effects (its output equals the table above). geometrics applies the textbook
 transformation for time and two-way effects instead:
 
 ```{python}
-ly = gm.analyze_spatial_panel_model(df, w=w, fe_type="both", leeyu=True, vceeffects="dm")
+ly = gm.analyze_spatial_panel_model(df, w=w, fe_type="both", leeyu=True, impacts_vcov="dm")
 pd.DataFrame(
     {
         "term": ly.df["term"],
@@ -244,7 +245,7 @@ bias-corrected:
 Impacts come in a short-run and a long-run version.
 
 ```{python}
-dyn = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", dlag=2, vceeffects="dm")
+dyn = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", dlag=2, impacts_vcov="dm")
 print(f"log-likelihood: {dyn.log_likelihood:.4f} (xsmle {xsmle_ll('cig_sdm_ind_dlag2'):.4f})")
 vs_xsmle(dyn, "cig_sdm_ind_dlag2")
 ```
@@ -259,7 +260,7 @@ This panel is very persistent. With both lags, the estimated process is close to
 unit root, and geometrics says so in `notes`. Read its long-run impacts with care:
 
 ```{python}
-dyn3 = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", dlag=3, vceeffects="dm")
+dyn3 = gm.analyze_spatial_panel_model(df, w=w, fe_type="ind", dlag=3, impacts_vcov="dm")
 for note in dyn3.notes:
     print("-", note)
 ```
@@ -270,13 +271,13 @@ dyn3.impacts.round(4)
 
 ## Robust standard errors
 
-`vce="cluster"` clusters by state. `vce="dkraay"` uses Driscoll-Kraay errors, which
+`vcov="cluster"` clusters by state. `vcov="dkraay"` uses Driscoll-Kraay errors, which
 are robust to cross-sectional and serial correlation. Both reproduce `xsmle`'s
 `vce(robust)` and `vce(dkraay #)`:
 
 ```{python}
 dk = gm.analyze_spatial_panel_model(
-    df, w=w, fe_type="ind", vce="dkraay", dkraay_lags=2, vceeffects="dm"
+    df, w=w, fe_type="ind", vcov="dkraay", dkraay_lags=2, impacts_vcov="dm"
 )
 vs_xsmle(dk, "vce_sdm_ind_dkraay2")
 ```

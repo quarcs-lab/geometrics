@@ -136,7 +136,7 @@ def panel_impacts(
     bounds: tuple[float, float],
     method: str = "sim",
     nsim: int = 999,
-    seed: int | None = 20250620,
+    seed: int | None = 12345,
 ) -> pd.DataFrame | None:
     """Tidy impact table (one row per horizon and term) or ``None`` when undefined.
 
@@ -182,7 +182,7 @@ def panel_impacts(
             warnings.warn(
                 f"only {len(all_draws)} of {nsim} Monte-Carlo draws fell inside the "
                 "stationary region; the impact standard errors rest on those draws"
-                + (" (none: use vceeffects='dm')" if len(all_draws) < 2 else ""),
+                + (" (none: use impacts_vcov='dm')" if len(all_draws) < 2 else ""),
                 GeometricsWarning,
                 stacklevel=find_stack_level(),
             )

@@ -39,7 +39,7 @@ def _lag_result(sar_field, grid_gdf, grid_w, **kwargs):
     defaults = dict(
         gdf=grid_gdf,
         w=grid_w,
-        model="lag",
+        model="sar",
         entity="unit",
         time="year",
         n_draws=N_DRAWS,
@@ -86,7 +86,7 @@ def test_lag_result_surfaces(sar_field, grid_gdf, grid_w):
         "total",
         "se_total",
     ]
-    assert res.model == "lag"
+    assert res.model == "sar"
     assert res.method == "ml"
     assert res.n_obs == 64
     assert res.n_draws == N_DRAWS
@@ -107,7 +107,7 @@ def test_lag_glance_and_tidy(sar_field, grid_gdf, grid_w):
     assert res.tidy() is res.df
     glance = res.glance()
     assert len(glance) == 1
-    assert glance.loc[0, "model"] == "lag"
+    assert glance.loc[0, "model"] == "sar"
 
 
 def test_lag_interpret_is_association_only(sar_field, grid_gdf, grid_w):
@@ -144,7 +144,7 @@ def test_default_weights_warns(sar_field, grid_gdf):
 
 
 def test_durbin_total_impacts_match_coefficients(sar_field, grid_gdf, grid_w):
-    res = _lag_result(sar_field, grid_gdf, grid_w, model="durbin")
+    res = _lag_result(sar_field, grid_gdf, grid_w, model="sdm")
     tidy = res.df.set_index("term")["estimate"]
     impacts = res.impacts.set_index("term")
     assert np.isfinite(res.rho)
@@ -154,10 +154,10 @@ def test_durbin_total_impacts_match_coefficients(sar_field, grid_gdf, grid_w):
 
 
 def test_durbin_tidy_has_slx_terms(sar_field, grid_gdf, grid_w):
-    res = _lag_result(sar_field, grid_gdf, grid_w, model="durbin")
+    res = _lag_result(sar_field, grid_gdf, grid_w, model="sdm")
     terms = list(res.df["term"])
     assert "W_x1" in terms and "W_x2" in terms
-    assert res.model == "durbin"
+    assert res.model == "sdm"
 
 
 def test_slx_impacts_are_analytic(sar_field, grid_gdf, grid_w):
@@ -182,7 +182,7 @@ def test_slx_impacts_are_analytic(sar_field, grid_gdf, grid_w):
 
 
 def test_error_model_has_lambda_and_no_impacts(sar_field, grid_gdf, grid_w):
-    res = _lag_result(sar_field, grid_gdf, grid_w, model="error")
+    res = _lag_result(sar_field, grid_gdf, grid_w, model="sem")
     assert np.isfinite(res.lam)
     assert np.isnan(res.rho)
     assert res.impacts is None
@@ -191,11 +191,11 @@ def test_error_model_has_lambda_and_no_impacts(sar_field, grid_gdf, grid_w):
 
 def test_durbin_error_gm_raises(sar_field, grid_gdf, grid_w):
     with pytest.raises(ValueError, match="no GM estimator"):
-        _lag_result(sar_field, grid_gdf, grid_w, model="durbin_error", method="gm")
+        _lag_result(sar_field, grid_gdf, grid_w, model="sdem", method="gm")
 
 
 def test_durbin_error_ml_runs(sar_field, grid_gdf, grid_w):
-    res = _lag_result(sar_field, grid_gdf, grid_w, model="durbin_error")
+    res = _lag_result(sar_field, grid_gdf, grid_w, model="sdem")
     assert np.isfinite(res.lam)
     assert res.impacts is not None
     assert list(res.impacts["term"]) == ["x1", "x2"]
@@ -280,11 +280,8 @@ def test_diagnostics_recommend_lag_on_sar_dgp(diag_result):
     by_test = diag_result.df.set_index("test")
     assert by_test.loc["robust_lm_lag", "p"] < 0.05
     assert by_test.loc["robust_lm_error", "p"] >= 0.05
-    assert diag_result.recommendation in {
-        "lag",
-        "consider durbin (SDM) - it nests both",
-    }
-    assert diag_result.recommendation == "lag"
+    assert diag_result.recommendation == "sar"
+    assert "SAR" in diag_result.reasoning
     assert diag_result.reasoning
     assert diag_result.moran_i_resid > 0
     assert diag_result.ols_model is not None
@@ -296,7 +293,7 @@ def test_diagnostics_interpret_is_association_only(diag_result):
     assert "causes" not in text
     assert "effect of" not in text
     assert text.endswith(_ASSOC_NOTE)
-    assert "lag" in text
+    assert "`sar`" in text
 
 
 def test_diagnostics_bad_alpha_raises(sar_field, grid_gdf, grid_w):
@@ -350,7 +347,7 @@ def test_by_weights_frame(robustness_result):
         assert col in res.df.columns
     assert res.baseline == "queen"
     assert res.focal == "x1"
-    assert res.model == "durbin"
+    assert res.model == "sdm"
     assert (res.df["n_obs"] == 64).all()
     assert res.gt is not None
 
@@ -429,7 +426,7 @@ def test_by_weights_default_suite(sar_field, grid_gdf):
             "y",
             ["x1", "x2"],
             gdf=grid_gdf,
-            model="lag",
+            model="sar",
             entity="unit",
             time="year",
             n_draws=N_DRAWS,
@@ -447,3 +444,47 @@ def test_by_weights_default_suite(sar_field, grid_gdf):
     ]
     assert res.baseline == "knn4"
     assert res.df["total"].notna().all()
+
+
+# ---------------------------------------------------------------------------
+# Deprecated model names (lag/error/durbin/durbin_error) — REMOVED IN 0.2.3
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("lag", "sar"), ("error", "sem"), ("durbin", "sdm"), ("durbin_error", "sdem")],
+)
+def test_old_model_names_warn_and_match_the_acronyms(
+    sar_field, grid_gdf, grid_w, old, new
+):
+    from geometrics import GeometricsDeprecationWarning
+
+    fresh = _lag_result(sar_field, grid_gdf, grid_w, model=new)
+    with pytest.warns(GeometricsDeprecationWarning, match=f"model='{old}'") as rec:
+        legacy = _lag_result(sar_field, grid_gdf, grid_w, model=old.upper())
+    assert rec[0].filename == __file__
+    assert legacy.model == new
+    pd.testing.assert_frame_equal(legacy.df, fresh.df)
+
+
+def test_by_weights_accepts_old_model_names(sar_field, grid_gdf):
+    from geometrics import GeometricsDeprecationWarning
+
+    kw = dict(gdf=grid_gdf, entity="unit", time="year", n_draws=N_DRAWS)
+    weights = {"queen": make_weights(grid_gdf, method="queen")}
+    with pytest.warns(GeometricsDeprecationWarning, match="model='durbin'"):
+        res = analyze_spatial_model_by_weights(
+            sar_field, "y", ["x1", "x2"], weights=weights, model="durbin", **kw
+        )
+    assert res.model == "sdm"
+
+
+def test_default_model_is_sdm():
+    import inspect
+
+    from geometrics.spatial_models import analyze_spatial_model
+
+    params = inspect.signature(analyze_spatial_model).parameters
+    assert params["model"].default == "sdm"
+    assert params["seed"].default == 12345

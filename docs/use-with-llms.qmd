@@ -122,7 +122,7 @@ w = gm.make_weights(gdf, method="knn", k=6)
 lisa = gm.explore_lisa_cluster_map(df, "log_ntl_pc_1996", gdf=gdf, w=w)
 print(lisa.interpret())                      # where the hot/cold spots are
 
-res = gm.analyze_beta_convergence(df, "ntl_total", spatial=True, gdf=gdf, weights=w)
+res = gm.analyze_beta_convergence(df, "ntl_total", spatial=True, gdf=gdf, w=w)
 res.impacts  # direct, indirect, total, standard errors, p-values and 5% flags
 print(res.interpret())                       # catch-up, speed, spillovers
 res.fig.write_html("convergence.html")

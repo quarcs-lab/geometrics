@@ -104,7 +104,7 @@ weights. The equivalent explicit call is `model="sdm", w=w`.
 
 ```{python}
 w = gm.make_weights(geometry, method="knn", k=6, crs=None)
-spatial_args = dict(spatial=True, gdf=geometry, weights=w, n_draws=2000, **window)
+spatial_args = dict(spatial=True, gdf=geometry, w=w, n_draws=2000, **window)
 
 sdm_absolute = gm.analyze_beta_convergence(panel, "ntl_total", **spatial_args)
 sdm = gm.analyze_beta_convergence(panel, "ntl_total", controls=controls, **spatial_args)

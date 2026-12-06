@@ -119,7 +119,7 @@ def learn_spatial_spillovers(
         "x",
         gdf=gdf,
         w=w,
-        model="durbin",
+        model="sdm",
         n_draws=n_draws,
         seed=seed,
         entity="unit",
@@ -245,7 +245,7 @@ def learn_omitted_spatial_lag(
     )
     common = {"gdf": gdf, "w": w, "entity": "unit", "time": "year", "seed": seed}
     ols = analyze_spatial_model(data, "y", "x", model="ols", **common)
-    sar = analyze_spatial_model(data, "y", "x", model="lag", **common)
+    sar = analyze_spatial_model(data, "y", "x", model="sar", **common)
 
     def _coef(res) -> float:
         return float(res.df.loc[res.df["term"] == "x", "estimate"].iloc[0])

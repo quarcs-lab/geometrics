@@ -129,7 +129,7 @@ model = gm.analyze_spatial_model(
     covariates=["ln_initial"],
     gdf=gdf,
     w=w,
-    model="durbin",
+    model="sdm",
     n_draws=1000,
 )
 model.gt
@@ -152,7 +152,7 @@ robust = gm.analyze_spatial_model_by_weights(
         "knn4": gm.make_weights(gdf, method="knn", k=4),
         "knn6": gm.make_weights(gdf, method="knn", k=6),
     },
-    model="durbin",
+    model="sdm",
     n_draws=1000,
 )
 robust.fig

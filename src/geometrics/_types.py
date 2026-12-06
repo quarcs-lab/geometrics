@@ -529,7 +529,7 @@ class SpatialModelResult(Interpretable):
 
     ``df`` is the tidy coefficient frame (``term``, ``estimate``, ``se``, ``z``,
     ``p``); ``model_obj`` the fitted spreg object. ``model`` is one of ``"ols"``,
-    ``"lag"``, ``"error"``, ``"slx"``, ``"durbin"``, ``"durbin_error"`` and ``method``
+    ``"sar"``, ``"sem"``, ``"slx"``, ``"sdm"``, ``"sdem"`` and ``method``
     is ``"ml"`` or ``"gm"``. ``rho`` / ``lam`` are the spatial parameters (``nan``
     where absent). ``impacts`` holds the per-regressor LeSage-Pace direct/indirect/total
     table with Monte-Carlo standard errors from ``n_draws`` draws (``None`` where
@@ -565,11 +565,11 @@ class SpatialModelResult(Interpretable):
         """Concept explainer for the estimated spatial model."""
         topic = {
             "ols": "lm_diagnostics",
-            "lag": "spatial_lag_model",
-            "error": "spatial_error_model",
+            "sar": "spatial_lag_model",
+            "sem": "spatial_error_model",
             "slx": "slx_model",
-            "durbin": "spatial_durbin_model",
-            "durbin_error": "spatial_durbin_model",
+            "sdm": "spatial_durbin_model",
+            "sdem": "spatial_durbin_model",
         }.get(self.model, "spatial_durbin_model")
         return _explain(topic, lang=lang)
 
@@ -603,8 +603,9 @@ class SpatialDiagnosticsResult(Interpretable):
 
     ``df`` holds one row per test (Moran's I on residuals, LM lag, LM error, robust LM
     lag, robust LM error, LM SARMA) with ``statistic``, ``df`` and ``p``.
-    ``recommendation`` applies the Anselin-Florax decision rule (``"ols"``, ``"lag"``,
-    ``"error"`` or ``"consider durbin"``) and ``reasoning`` spells out why.
+    ``recommendation`` applies the Anselin-Florax decision rule (``"ols"``, ``"sar"``
+    or ``"sem"``; until 0.2.1 ``"lag"`` / ``"error"``) and ``reasoning`` spells out
+    why, pointing to the spatial Durbin model when both robust tests reject.
     """
 
     df: pd.DataFrame
@@ -683,6 +684,9 @@ class SpatialPanelModelResult(Interpretable):
     effects ``alpha`` carries the level and ``gamma`` the deviations from it.
     ``intercept`` is the mean fixed effect. ``fig`` is the impacts dot-whisker (``None``
     without impacts) and ``fig_map`` maps ``alpha`` when a ``gdf`` was given.
+    ``vcov_type`` is the standard-error option used and ``vcov`` the labelled
+    covariance matrix; ``options`` records ``impacts_vcov``, ``n_draws``, ``seed``,
+    ``dkraay_lags`` and ``durbin``.
     """
 
     df: pd.DataFrame
@@ -693,7 +697,7 @@ class SpatialPanelModelResult(Interpretable):
     fe_type: str
     leeyu: bool
     dlag: int
-    vce: str
+    vcov_type: str
     rho: float
     lam: float
     tau: float
@@ -725,6 +729,16 @@ class SpatialPanelModelResult(Interpretable):
     options: dict[str, Any] | None = None
     notes: tuple[str, ...] = ()
 
+    @property
+    def vce(self) -> str:  # REMOVED IN 0.2.3
+        """Deprecated alias of :attr:`vcov_type` (the ``vcov=`` option used)."""
+        from geometrics._deprecation import warn_deprecated
+
+        warn_deprecated(
+            "SpatialPanelModelResult.vce is deprecated; use .vcov_type instead."
+        )
+        return self.vcov_type
+
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of the spatial parameters and impacts."""
         from geometrics.pedagogy._interpret import interpret_spatial_panel_model
@@ -751,7 +765,7 @@ class SpatialPanelModelResult(Interpretable):
                     "fe_type": self.fe_type,
                     "leeyu": self.leeyu,
                     "dlag": self.dlag,
-                    "vce": self.vce,
+                    "vcov_type": self.vcov_type,
                     "rho": self.rho,
                     "lam": self.lam,
                     "tau": self.tau,

@@ -42,6 +42,7 @@ from pandas.api import types as pdt
 from plotly.subplots import make_subplots
 
 from geometrics._common import entity_display_map
+from geometrics._deprecation import renamed_kwargs
 from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._impacts import (
     analytic_slx_impacts,
@@ -585,6 +586,7 @@ def _beta_summary_and_gt(
 
 
 @themed
+@renamed_kwargs(weights="w")  # REMOVED IN 0.2.3
 def analyze_beta_convergence(
     df: pd.DataFrame,
     var: str,
@@ -598,11 +600,10 @@ def analyze_beta_convergence(
     spatial: bool = False,
     gdf: gpd.GeoDataFrame | None = None,
     w: W | None = None,
-    weights: W | None = None,
     fixed_effects: Sequence[str] | str | None = None,
     vcov: str = "hetero",
     n_draws: int = 10_000,
-    seed: int = 20250620,
+    seed: int = 12345,
     min_obs: int = 10,
     tiles: str | None = "auto",
     theme: str | None = None,
@@ -660,10 +661,10 @@ def analyze_beta_convergence(
     w
         ``libpysal`` weights aligned to the ``gdf`` ids. ``None`` builds the default
         weights (queen contiguity for polygons, 6-nearest-neighbor otherwise) with a
-        :class:`~geometrics.GeometricsWarning`.
-    weights
-        Alias for ``w``; specify only one. Custom weights should be
-        row-standardized and identified by the same keys as the geometry.
+        :class:`~geometrics.GeometricsWarning`. Custom weights should be
+        row-standardized and identified by the same keys as the geometry. The
+        ``weights=`` alias used until 0.2.1 still works with a deprecation warning
+        until 0.2.3.
     fixed_effects
         Optional categorical column name(s) (e.g. a state id) entered as dummy
         variables (first level dropped), valued at the initial period.
@@ -734,10 +735,6 @@ def analyze_beta_convergence(
         model = "sdm" if spatial else "ols"
     elif spatial and model == "ols":
         raise ValueError(f"{func}: spatial=True conflicts with model='ols'")
-    if w is not None and weights is not None:
-        raise ValueError(f"{func}: specify only one of w and weights")
-    if weights is not None:
-        w = weights
     if model not in _BETA_MODELS:
         raise ValueError(
             f"{func}: unknown model {model!r}; choose from {list(_BETA_MODELS)}"

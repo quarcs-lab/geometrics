@@ -20,7 +20,7 @@ __all__ = [
 ]
 
 _BETA_MODELS = ("ols", "sar", "sem", "slx", "sdm")
-_SPREG_MODELS = ("ols", "lag", "error", "slx", "durbin", "durbin_error")
+_SPREG_MODELS = ("ols", "sar", "sem", "slx", "sdm", "sdem")
 _PANEL_MODELS = ("sdm", "sar", "sem", "sdem", "sac", "ols")
 _PANEL_FE = {
     "both": "Unit + time effects",
@@ -237,9 +237,9 @@ def page_spatial_panel(active: Active) -> None:
             model=model,
             fe_type=fe_type,
             dlag=int(dlag or 0),
-            vce=vce,
+            vcov=vce,
             leeyu=bool(leeyu),
-            nsim=199,
+            n_draws=199,
         )
     )
     if res is None:

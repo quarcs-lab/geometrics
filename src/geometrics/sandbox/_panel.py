@@ -114,7 +114,7 @@ def learn_spatial_panel_effects(
                 model="sar",
                 fe_type=fe,
                 leeyu=True,
-                vceeffects="dm",
+                impacts_vcov="dm",
                 entity="unit",
                 time="year",
             )

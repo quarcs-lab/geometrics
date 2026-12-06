@@ -88,7 +88,7 @@ def _simulate(grid_gdf, w, model: str, fe: str = "both", seed: int = SEED, **ext
 
 
 def _fit(frame, w, *, covs=("x1", "x2"), **kw):
-    kw.setdefault("vceeffects", "dm")
+    kw.setdefault("impacts_vcov", "dm")
     return analyze_spatial_panel_model(
         frame, "y", list(covs), w=w, entity="unit", time="year", **kw
     )
@@ -230,13 +230,13 @@ def test_dynamic_sdm_short_and_long_run_totals(grid_gdf, panel_w):
 
 def test_simulated_and_delta_method_impact_ses_agree(sdm_both, panel_w):
     frame, dm, _, _ = sdm_both
-    sim = _fit(frame, panel_w, vceeffects="sim", nsim=999)
+    sim = _fit(frame, panel_w, impacts_vcov="sim", n_draws=999)
     for col in ("direct", "indirect", "total"):
         np.testing.assert_allclose(sim.impacts[col], dm.impacts[col], rtol=1e-12)
         np.testing.assert_allclose(
             sim.impacts["se_" + col], dm.impacts["se_" + col], rtol=0.15
         )
-    again = _fit(frame, panel_w, vceeffects="sim", nsim=999)
+    again = _fit(frame, panel_w, impacts_vcov="sim", n_draws=999)
     pd.testing.assert_frame_equal(sim.impacts, again.impacts)
 
 
@@ -277,7 +277,7 @@ def test_durbin_subset_and_lag_only_regressor(sdm_both, panel_w):
 @pytest.mark.parametrize("vce", ["cluster", "dkraay"])
 def test_robust_vce_changes_only_the_standard_errors(sdm_both, panel_w, vce):
     frame, oim, _, _ = sdm_both
-    rob = _fit(frame, panel_w, vce=vce)
+    rob = _fit(frame, panel_w, vcov=vce)
     np.testing.assert_allclose(rob.df["estimate"], oim.df["estimate"], rtol=1e-10)
     assert not np.allclose(rob.df["se"], oim.df["se"])
     assert rob.log_likelihood == pytest.approx(oim.log_likelihood)
@@ -301,7 +301,7 @@ def test_default_weights_from_geometry_warn(sdm_both, grid_gdf):
             gdf=grid_gdf,
             entity="unit",
             time="year",
-            vceeffects="dm",
+            impacts_vcov="dm",
         )
     assert any("defaulted" in n for n in res.notes)
 
@@ -390,9 +390,9 @@ def test_non_numeric_covariate_raises_typeerror(sdm_both, panel_w):
         ({"dlag": 4}, "dlag must be"),
         ({"model": "sem", "dlag": 1}, "dynamic terms"),
         ({"leeyu": True, "dlag": 1}, "Lee-Yu"),
-        ({"vce": "robust"}, "unknown vce"),
+        ({"vcov": "robust"}, "unknown vcov"),
         ({"model": "sar", "durbin": ["x1"]}, "durbin= applies"),
-        ({"vceeffects": "none"}, "unknown vceeffects"),
+        ({"impacts_vcov": "none"}, "unknown impacts_vcov"),
     ],
 )
 def test_bad_options_raise_valueerror(sdm_both, panel_w, kw, match):
@@ -590,28 +590,28 @@ def test_dynamic_models_reject_gaps_between_periods(grid_gdf, panel_w):
     with pytest.raises(ValueError, match="equally spaced"):
         _fit(gapped, panel_w, model="sar", fe_type="ind", dlag=1)
     with pytest.warns(GeometricsWarning, match="unequally spaced"):
-        _fit(gapped, panel_w, model="sar", fe_type="ind", vce="dkraay")
+        _fit(gapped, panel_w, model="sar", fe_type="ind", vcov="dkraay")
 
 
 def test_numeric_options_are_coerced_and_recorded(sdm_both, panel_w):
     frame = sdm_both[0]
-    a = _fit(frame, panel_w, vce="dkraay", dkraay_lags=2.0)
-    b = _fit(frame, panel_w, vce="dkraay", dkraay_lags=2)
+    a = _fit(frame, panel_w, vcov="dkraay", dkraay_lags=2.0)
+    b = _fit(frame, panel_w, vcov="dkraay", dkraay_lags=2)
     np.testing.assert_allclose(a.df["se"], b.df["se"], rtol=1e-12)
     assert a.options["dkraay_lags"] == 2
-    default = _fit(frame, panel_w, vce="dkraay")
+    default = _fit(frame, panel_w, vcov="dkraay")
     assert default.options["dkraay_lags"] == 2  # floor(4 (10/100)^(2/9)) = 2
     assert _fit(frame, panel_w).options["dkraay_lags"] is None
     with pytest.warns(GeometricsWarning, match="dkraay_lags is ignored"):
         _fit(frame, panel_w, dkraay_lags=3)
-    res = _fit(frame, panel_w, vceeffects="sim", nsim=50.0)
-    assert res.options["nsim"] == 50
-    with pytest.raises(ValueError, match="nsim must be an integer"):
-        _fit(frame, panel_w, vceeffects="sim", nsim=2.5)
-    with pytest.raises(ValueError, match="nsim must be an integer"):
-        _fit(frame, panel_w, vceeffects="sim", nsim=float("inf"))
+    res = _fit(frame, panel_w, impacts_vcov="sim", n_draws=50.0)
+    assert res.options["n_draws"] == 50
+    with pytest.raises(ValueError, match="n_draws must be an integer"):
+        _fit(frame, panel_w, impacts_vcov="sim", n_draws=2.5)
+    with pytest.raises(ValueError, match="n_draws must be an integer"):
+        _fit(frame, panel_w, impacts_vcov="sim", n_draws=float("inf"))
     with pytest.raises(ValueError, match="dkraay_lags must be a non-negative"):
-        _fit(frame, panel_w, vce="dkraay", dkraay_lags=float("nan"))
+        _fit(frame, panel_w, vcov="dkraay", dkraay_lags=float("nan"))
     with pytest.raises(ValueError, match="infinite"):
         _fit(frame.assign(x1=frame["x1"].where(frame.index != 5, np.inf)), panel_w)
 
@@ -654,3 +654,47 @@ def test_time_effects_bias_correction_is_equivariant_to_rescaling_w(fe):
     assert scaled.params[rho] == pytest.approx(c * raw.params[rho], rel=1e-6)
     others = [i for i in range(len(raw.params)) if i != rho]
     np.testing.assert_allclose(scaled.params[others], raw.params[others], rtol=1e-6)
+
+
+# ---------------------------------------------------------------------------
+# Deprecated option names (vce/nsim/vceeffects, .vce, options keys) — REMOVED IN 0.2.3
+# ---------------------------------------------------------------------------
+
+
+def test_old_option_names_warn_and_match_the_new_ones(sdm_both, panel_w):
+    from geometrics import GeometricsDeprecationWarning
+
+    frame = sdm_both[0]
+    fresh = _fit(frame, panel_w, vcov="cluster", impacts_vcov="sim", n_draws=50)
+    kw = {"vce": "cluster", "vceeffects": "sim", "nsim": 50}
+    with pytest.warns(GeometricsDeprecationWarning) as rec:
+        legacy = analyze_spatial_panel_model(
+            frame, "y", ["x1", "x2"], w=panel_w, entity="unit", time="year", **kw
+        )
+    messages = " ".join(str(r.message) for r in rec)
+    for old, new in (
+        ("vce", "vcov"),
+        ("nsim", "n_draws"),
+        ("vceeffects", "impacts_vcov"),
+    ):
+        assert f"{old}= is deprecated; use {new}=" in messages
+    assert all(r.filename == __file__ for r in rec)
+    pd.testing.assert_frame_equal(legacy.df, fresh.df)
+    pd.testing.assert_frame_equal(legacy.impacts, fresh.impacts)
+    with pytest.raises(TypeError, match="both nsim="):
+        _fit(frame, panel_w, nsim=10, n_draws=10)
+
+
+def test_vce_field_and_old_option_keys_still_read(sdm_both, panel_w):
+    from geometrics import GeometricsDeprecationWarning
+
+    res = _fit(sdm_both[0], panel_w, vcov="cluster", impacts_vcov="sim", n_draws=20)
+    assert res.vcov_type == "cluster"
+    assert res.glance().loc[0, "vcov_type"] == "cluster"
+    assert res.options["n_draws"] == 20 and res.options["impacts_vcov"] == "sim"
+    with pytest.warns(GeometricsDeprecationWarning, match=r"\.vce is deprecated"):
+        assert res.vce == "cluster"
+    with pytest.warns(GeometricsDeprecationWarning, match=r"options\['nsim'\]"):
+        assert res.options["nsim"] == 20
+    with pytest.warns(GeometricsDeprecationWarning, match=r"options\['vceeffects'\]"):
+        assert res.options["vceeffects"] == "sim"

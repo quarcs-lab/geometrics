@@ -126,9 +126,9 @@ EXAMPLES = {
         BOLIVIA,
         """ols = gm.analyze_beta_convergence(df, "gdppc")
 geometry = gdf[gdf["gid"].isin(ols.df["gid"])].copy()
-weights = gm.make_weights(geometry, method="knn", k=6)
+w = gm.make_weights(geometry, method="knn", k=6)
 sdm = gm.analyze_beta_convergence(
-    df, "gdppc", spatial=True, gdf=geometry, weights=weights, n_draws=300
+    df, "gdppc", spatial=True, gdf=geometry, w=w, n_draws=300
 )
 print(f"OLS slope: {ols.beta_total:.4f}")
 print(f"SDM direct / indirect / total: {sdm.beta_direct:.4f} / "
@@ -157,7 +157,7 @@ display(growth.head())""",
         "Fit a spatial Durbin model to province growth and initial income. Inspect the impact table, which accounts for feedback through neighbors.",
         BOLIVIA_CS,
         """gm.analyze_spatial_model(
-    cs, "growth", ["ln_initial"], gdf=gdf, model="durbin", n_draws=300
+    cs, "growth", ["ln_initial"], gdf=gdf, model="sdm", n_draws=300
 )""",
         "display(result.gt)",
     ),
@@ -171,14 +171,14 @@ display(growth.head())""",
         "Fit a two-way fixed-effects spatial Durbin model to Baltagi's cigarette demand panel, as Stata's xsmle does. The impacts include feedback through neighboring states, and the Wald tests ask whether the model simplifies to SAR or SEM.",
         CIGARETTES,
         """gm.analyze_spatial_panel_model(
-    df, w=w, model="sdm", fe_type="both", vceeffects="dm"
+    df, w=w, model="sdm", fe_type="both", impacts_vcov="dm"
 )""",
         """display(result.gt)
 display(result.impacts)
 display(result.wald)
 # Lee-Yu: the same model without the incidental-parameter bias in sigma2 and rho.
 leeyu = gm.analyze_spatial_panel_model(
-    df, w=w, fe_type="both", leeyu=True, vceeffects="dm"
+    df, w=w, fe_type="both", leeyu=True, impacts_vcov="dm"
 )
 print(f"rho: {result.rho:.4f} direct vs {leeyu.rho:.4f} Lee-Yu")
 display(result.fig)""",
@@ -192,7 +192,7 @@ display(result.fig)""",
         "Queen": gm.make_weights(gdf, method="queen"),
         "6 nearest": gm.make_weights(gdf, method="knn", k=6),
     },
-    model="durbin", n_draws=300,
+    model="sdm", n_draws=300,
 )""",
         "display(result.fig)",
     ),

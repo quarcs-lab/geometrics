@@ -25,11 +25,11 @@ __all__ = [
 
 _MODEL_PHRASES = {
     "ols": "non-spatial OLS",
-    "lag": "spatial lag (SAR)",
-    "error": "spatial error (SEM)",
+    "sar": "spatial lag (SAR)",
+    "sem": "spatial error (SEM)",
     "slx": "SLX (spatially lagged regressors)",
-    "durbin": "spatial Durbin (SDM)",
-    "durbin_error": "spatial Durbin error (SDEM)",
+    "sdm": "spatial Durbin (SDM)",
+    "sdem": "spatial Durbin error (SDEM)",
 }
 
 #: Impact terms described in full before the summary truncates.
@@ -81,7 +81,7 @@ def interpret_spatial_model(result: Any, *, lang: str = "en") -> str:
         A Markdown reading of the spatial dependence parameters and the
         direct/indirect/total associations.
     """
-    model = str(getattr(result, "model", "durbin"))
+    model = str(getattr(result, "model", "sdm"))
     method = str(getattr(result, "method", "ml")).upper()
     outcome = str(getattr(result, "outcome", "the outcome"))
     n_obs = int(getattr(result, "n_obs", 0))
@@ -143,7 +143,7 @@ def interpret_spatial_model(result: Any, *, lang: str = "en") -> str:
                 f"(Impacts for the remaining {len(impacts) - _MAX_IMPACT_TERMS} "
                 "regressor(s) are in `result.impacts`.)"
             )
-    elif model in ("ols", "error"):
+    elif model in ("ols", "sem"):
         lines.append(
             "This specification has no direct/indirect impact decomposition; "
             "coefficients are read directly from the table."
@@ -254,7 +254,7 @@ def interpret_weights_robustness(result: Any, *, lang: str = "en") -> str:
     df = result.df
     baseline = str(getattr(result, "baseline", ""))
     focal = str(getattr(result, "focal", "the focal regressor"))
-    model = str(getattr(result, "model", "durbin"))
+    model = str(getattr(result, "model", "sdm"))
     n_specs = len(df)
 
     totals = df["total"].astype(float)

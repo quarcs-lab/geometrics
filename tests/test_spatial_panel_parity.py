@@ -363,8 +363,8 @@ def test_lag_only_regressor_through_the_public_api(el):
         time="year",
         fe_type="ind",
         durbin=["ln_gprice_tot"],
-        vce="cluster",
-        vceeffects="dm",
+        vcov="cluster",
+        impacts_vcov="dm",
     )
     target = estimates("el_sdm")
     np.testing.assert_allclose(res.df["estimate"], target["b"], rtol=2e-6)

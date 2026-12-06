@@ -48,7 +48,7 @@ print(gm.explain("spatial_durbin_model").to_markdown()[:700], "...")
 ```
 
 All of these are one `model=` switch away in `analyze_spatial_model`
-(`"ols"`, `"lag"`, `"error"`, `"slx"`, `"durbin"`, `"durbin_error"`), estimated
+(`"ols"`, `"sar"`, `"sem"`, `"slx"`, `"sdm"`, `"sdem"`), estimated
 by spreg.
 
 ## Which model do the data ask for?
@@ -101,7 +101,7 @@ sdm = gm.analyze_spatial_model(
     covariates=["log_ntl_pc_1996"],
     gdf=gdf,
     w=w,
-    model="durbin",
+    model="sdm",
     n_draws=2000,
 )
 sdm.gt
