@@ -8,6 +8,7 @@ checks. Monte-Carlo draws are reduced (500) for speed.
 from __future__ import annotations
 
 import dataclasses
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -421,7 +422,8 @@ def test_by_weights_unknown_baseline_raises(sar_field, grid_gdf, two_weights):
 
 
 def test_by_weights_default_suite(sar_field, grid_gdf):
-    with pytest.warns(GeometricsWarning):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
         res = analyze_spatial_model_by_weights(
             sar_field,
             "y",
@@ -432,6 +434,8 @@ def test_by_weights_default_suite(sar_field, grid_gdf):
             time="year",
             n_draws=N_DRAWS,
         )
+    # The lattice's contiguity graphs are complete: no unit needs attaching.
+    assert not [w for w in caught if "neighbor (islands" in str(w.message)]
     assert list(res.df["weights"]) == [
         "knn4",
         "knn6",

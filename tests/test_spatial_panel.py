@@ -8,9 +8,9 @@ correctly specified; the Lee-Yu transformation then makes every parameter, ``sig
 included, consistent. A 20-seed probe put the largest |z| over all parameters of any
 model x effects cell at about 3, so 3.5 standard errors is the per-parameter bound.
 
-The weights are queen contiguity with the lattice's corner island attached to its
-nearest neighbour (``make_weights``), so every row sums to one. Several identities below
-(``total = (beta + theta)/(1 - rho)``, Lee-Yu with time effects) need that.
+The weights are row-standardized queen contiguity (``make_weights``), so every row
+sums to one. Several identities below (``total = (beta + theta)/(1 - rho)``, Lee-Yu
+with time effects) need that.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import pytest
 
+from geometrics._labels import _LABELS_KEY
 from geometrics._validation import GeometricsWarning
 from geometrics.sandbox._dgp import dense_w, spatial_panel
 from geometrics.spatial_panel import analyze_spatial_panel_model
@@ -95,7 +96,7 @@ def _fit(frame, w, *, covs=("x1", "x2"), **kw):
 
 @pytest.fixture(scope="module")
 def panel_w(grid_gdf):
-    """Row-standardized queen weights with the lattice's corner island attached."""
+    """Row-standardized queen weights on the lattice (no islands)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", GeometricsWarning)
         w = make_weights(grid_gdf, method="queen")
@@ -475,3 +476,181 @@ def test_bias_correction_shrinks_the_dynamic_bias(fe, unit_sd, time_sd):
     assert abs(bias_cor[tau]) < 0.03
     assert abs(bias_cor[rho]) < 0.03
     assert np.max(np.abs(bias_cor)) < 0.6 * np.max(np.abs(bias_raw))
+
+
+# ---------------------------------------------------------------------------
+# inputs that would otherwise give meaningless numbers
+# ---------------------------------------------------------------------------
+
+
+def _quiet_fit(frame, w, **kw):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", GeometricsWarning)
+        return _fit(frame, w, **kw)
+
+
+def test_absorbed_float_covariate_raises(sdm_both, panel_w):
+    """A time-invariant covariate with non-integer values is still absorbed."""
+    frame = sdm_both[0]
+    units = frame["unit"].unique()
+    level = dict(zip(units, np.resize([0.1, 0.3, 0.7], len(units)), strict=True))
+    frame = frame.assign(z=frame["unit"].map(level))
+    with pytest.raises(ValueError, match=r"covariate 'z'.*absorbed"):
+        _fit(frame, panel_w, covs=("x1", "z"), fe_type="ind")
+
+
+def test_collinear_covariates_raise(sdm_both, panel_w):
+    frame = sdm_both[0]
+    frame = frame.assign(x3=2.0 * frame["x1"] + frame["x2"])
+    with pytest.raises(ValueError, match=r"covariate 'x3'.*collinear"):
+        _fit(frame, panel_w, covs=("x1", "x2", "x3"), model="sar")
+    with pytest.raises(ValueError, match="more than once"):
+        _fit(frame, panel_w, covs=("x1", "x1", "x2"))
+
+
+def test_time_only_covariate_in_durbin_raises_with_a_hint(sdm_both, panel_w):
+    """Under row-standardized W, W x = x for a series that varies only over time."""
+    frame = sdm_both[0]
+    years = sorted(frame["year"].unique())
+    national = dict(zip(years, np.linspace(0.0, 1.0, len(years)), strict=True))
+    frame = frame.assign(m=frame["year"].map(national) ** 2)
+    with pytest.raises(ValueError, match=r"spatial lag of 'm'.*W x = x"):
+        _fit(frame, panel_w, covs=("x1", "m"), fe_type="ind")
+    res = _quiet_fit(frame, panel_w, covs=("x1", "m"), fe_type="ind", durbin=["x1"])
+    assert res.df["se"].between(0.0, 10.0).all()
+
+
+def test_regressor_with_no_variation_after_the_first_period_raises(sdm_both, panel_w):
+    frame = sdm_both[0]
+    frame = frame.assign(first=(frame["year"] == frame["year"].min()).astype(float))
+    with pytest.raises(ValueError, match=r"covariate 'first'.*absorbed"):
+        _fit(frame, panel_w, covs=("x1", "first"), model="sar", fe_type="ind", dlag=1)
+
+
+def test_reserved_and_key_columns_are_rejected(sdm_both, panel_w):
+    frame = sdm_both[0]
+    with pytest.raises(ValueError, match="dynamic lag parameters"):
+        _fit(frame.rename(columns={"x1": "tau"}), panel_w, covs=("tau", "x2"))
+    with pytest.raises(TypeError, match="'unit' needs to be numeric"):
+        _fit(frame, panel_w, covs=("x1", "unit"))  # string ids fail the dtype check
+    from libpysal.weights import full2W
+
+    ids = list(panel_w.id_order)
+    numeric = frame.assign(unit=frame["unit"].map({u: i for i, u in enumerate(ids)}))
+    w_int = full2W(dense_w(panel_w, ids), ids=list(range(len(ids))))
+    with pytest.raises(ValueError, match="entity column 'unit'"):
+        _fit(numeric, w_int, covs=("x1", "unit"))
+    with pytest.raises(ValueError, match="cannot include the outcome"):
+        _fit(frame, panel_w, durbin=["x1", "y"])
+
+
+def test_covariate_labels_never_rename_model_parameters(sdm_both, panel_w):
+    frame = sdm_both[0].rename(columns={"x2": "rho"})
+    frame.attrs[_LABELS_KEY] = {"rho": "Road density"}
+    res = _fit(frame, panel_w, covs=("x1", "rho"), model="sar")
+    terms = set(zip(res.df["equation"], res.df["term"], strict=True))
+    assert ("Main", "Road density") in terms and ("Spatial", "rho") in terms
+    assert ("Main", "rho") not in terms
+    assert "Spatial:rho" in res.vcov.index
+
+
+def test_the_time_column_can_be_a_trend(sdm_both, panel_w):
+    frame = sdm_both[0]
+    trend = _fit(frame, panel_w, covs=("x1", "year"), model="sar", fe_type="ind")
+    copy = _fit(
+        frame.assign(t=frame["year"].astype(float)),
+        panel_w,
+        covs=("x1", "t"),
+        model="sar",
+        fe_type="ind",
+    )
+    np.testing.assert_allclose(trend.df["estimate"], copy.df["estimate"], rtol=1e-10)
+
+
+def test_conflicting_duplicates_raise(sdm_both, panel_w):
+    frame = sdm_both[0]
+    noisy = frame.iloc[:20].assign(y=lambda d: d["y"] + 1.0)
+    with pytest.raises(ValueError, match="different values"):
+        _fit(pd.concat([noisy, frame], ignore_index=True), panel_w)
+
+
+def test_dynamic_models_order_periods_by_value(grid_gdf, panel_w):
+    frame, _, _ = _simulate(
+        grid_gdf, panel_w, "sar", "ind", tau=0.4, n_periods=12, burn=30
+    )
+    as_text = frame.assign(year=(frame["year"] - 2000).astype(str))
+    a = _quiet_fit(frame, panel_w, model="sar", fe_type="ind", dlag=1)
+    b = _quiet_fit(as_text, panel_w, model="sar", fe_type="ind", dlag=1)
+    np.testing.assert_allclose(a.df["estimate"], b.df["estimate"], rtol=1e-10)
+
+
+def test_dynamic_models_reject_gaps_between_periods(grid_gdf, panel_w):
+    frame, _, _ = _simulate(grid_gdf, panel_w, "sar", "ind", tau=0.4)
+    gapped = frame[~frame["year"].isin([2004, 2007])]
+    with pytest.raises(ValueError, match="equally spaced"):
+        _fit(gapped, panel_w, model="sar", fe_type="ind", dlag=1)
+    with pytest.warns(GeometricsWarning, match="unequally spaced"):
+        _fit(gapped, panel_w, model="sar", fe_type="ind", vce="dkraay")
+
+
+def test_numeric_options_are_coerced_and_recorded(sdm_both, panel_w):
+    frame = sdm_both[0]
+    a = _fit(frame, panel_w, vce="dkraay", dkraay_lags=2.0)
+    b = _fit(frame, panel_w, vce="dkraay", dkraay_lags=2)
+    np.testing.assert_allclose(a.df["se"], b.df["se"], rtol=1e-12)
+    assert a.options["dkraay_lags"] == 2
+    default = _fit(frame, panel_w, vce="dkraay")
+    assert default.options["dkraay_lags"] == 2  # floor(4 (10/100)^(2/9)) = 2
+    assert _fit(frame, panel_w).options["dkraay_lags"] is None
+    with pytest.warns(GeometricsWarning, match="dkraay_lags is ignored"):
+        _fit(frame, panel_w, dkraay_lags=3)
+    res = _fit(frame, panel_w, vceeffects="sim", nsim=50.0)
+    assert res.options["nsim"] == 50
+    with pytest.raises(ValueError, match="nsim must be an integer"):
+        _fit(frame, panel_w, vceeffects="sim", nsim=2.5)
+    with pytest.raises(ValueError, match="nsim must be an integer"):
+        _fit(frame, panel_w, vceeffects="sim", nsim=float("inf"))
+    with pytest.raises(ValueError, match="dkraay_lags must be a non-negative"):
+        _fit(frame, panel_w, vce="dkraay", dkraay_lags=float("nan"))
+    with pytest.raises(ValueError, match="infinite"):
+        _fit(frame.assign(x1=frame["x1"].where(frame.index != 5, np.inf)), panel_w)
+
+
+@pytest.mark.parametrize("fe", ["time", "both"])
+def test_time_effects_bias_correction_is_equivariant_to_rescaling_w(fe):
+    """The model is unchanged when W is divided by c and rho multiplied by c.
+
+    The corrected estimates must follow. The time-effects term uses 1'G1/n, which
+    scales with W. The old ``1/(1 - rho)`` (exact only for row sums of one) did not,
+    and on a binary W it left rho and tau uncorrected.
+    """
+    from geometrics._panel_ml import fit_spatial_panel
+    from geometrics.sandbox._dgp import lattice_w
+
+    w_obj, _ = lattice_w(7)
+    w_obj.transform = "b"
+    binary = dense_w(w_obj, list(w_obj.id_order))
+    c = float(np.max(np.abs(np.linalg.eigvals(binary))))
+    y, x, _, _ = spatial_panel(
+        binary / c,
+        n_periods=6,
+        beta=(1.0,),
+        rho=0.5,
+        tau=0.3,
+        unit_sd=1.0 if fe == "both" else 0.0,
+        time_sd=1.0,
+        seed=7,
+        burn=30,
+    )
+    fits = [
+        fit_spatial_panel(y, x, wm, model="sar", fe_type=fe, dlag=1, x_names=["x"])
+        for wm in (binary, binary / c)
+    ]
+    raw, scaled = fits
+    rho = raw.names.index(("Spatial", "rho"))
+    assert scaled.params_uncorrected[rho] == pytest.approx(
+        c * raw.params_uncorrected[rho], rel=1e-6
+    )
+    assert scaled.params[rho] == pytest.approx(c * raw.params[rho], rel=1e-6)
+    others = [i for i in range(len(raw.params)) if i != rho]
+    np.testing.assert_allclose(scaled.params[others], raw.params[others], rtol=1e-6)

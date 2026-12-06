@@ -62,13 +62,16 @@ def lattice_gdf(
     from shapely.geometry import box
 
     width = len(str(side * side - 1))
+    # Both edges of a cell come from its index, so neighbouring cells share bit-identical
+    # vertices. ``x0 + step`` drifts from the next cell's ``lon0 + (col + 1) * step`` by
+    # an ulp, and exact-vertex contiguity (``Queen``/``Rook``) then drops most links.
+    xs = [lon0 + i * step for i in range(side + 1)]
+    ys = [lat0 + i * step for i in range(side + 1)]
     cells = []
     ids = []
     for row in range(side):
         for col in range(side):
-            x0 = lon0 + col * step
-            y0 = lat0 + row * step
-            cells.append(box(x0, y0, x0 + step, y0 + step))
+            cells.append(box(xs[col], ys[row], xs[col + 1], ys[row + 1]))
             ids.append(f"{prefix}{row * side + col:0{width}d}")
     return gpd.GeoDataFrame({entity: ids}, geometry=cells, crs="EPSG:4326")
 

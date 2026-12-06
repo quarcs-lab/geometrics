@@ -55,6 +55,7 @@ __all__ = [
     "FE_TYPES",
     "PanelFit",
     "fit_spatial_panel",
+    "dkraay_default_lags",
     "demean",
     "spatial_lag",
 ]
@@ -302,12 +303,16 @@ def _newton_polish_2d(
         if not np.all(np.isfinite(step)):
             break
         t = 1.0
+        accepted = None
         while t > 1e-4:
             cand = np.clip(x + t * step, box[0], box[1])
             if f(cand) >= f0 - 1e-12:
+                accepted = cand
                 break
             t /= 2
-        x = cand
+        if accepted is None:  # no step improves the likelihood: keep the current point
+            break
+        x = accepted
         if np.max(np.abs(t * step)) < 1e-11:
             break
     ok = bool(np.all((x > box[0] + 1e-6) & (x < box[1] - 1e-6)))
@@ -393,6 +398,11 @@ def _full_ll(
 # ---------------------------------------------------------------------------
 
 
+def dkraay_default_lags(n_periods: int) -> int:
+    """Default Bartlett lag truncation ``floor(4 (T/100)^(2/9))`` (as Stata's xtscc)."""
+    return math.floor(4 * (n_periods / 100) ** (2 / 9))
+
+
 def _vce(
     scores: np.ndarray,
     hess: np.ndarray,
@@ -415,9 +425,7 @@ def _vce(
         return factor * hinv @ meat @ hinv
     if vce == "dkraay":
         h = s.sum(axis=1)  # (T, k): cross-sectional sums per period
-        lags = dkraay_lags
-        if lags is None:
-            lags = math.floor(4 * (n_periods / 100) ** (2 / 9))
+        lags = dkraay_default_lags(n_periods) if dkraay_lags is None else dkraay_lags
         meat = h.T @ h
         for j in range(1, lags + 1):
             wj = 1.0 - j / (lags + 1)
@@ -516,6 +524,81 @@ def _build_design(
     return d, names, _Raw(y=y_use, wy=wy_use, z=z_raw)
 
 
+_FE_WORDS = {"ind": "unit", "time": "time", "both": "unit and time"}
+
+
+def _describe_term(name: tuple[str, str]) -> str:
+    eq, term = name
+    if (eq, term) == ("Main", "tau"):
+        return "the lagged outcome y(t-1)"
+    if (eq, term) == ("Main", "psi"):
+        return "the lagged spatial lag Wy(t-1)"
+    if eq == "Wx":
+        return f"the spatial lag of {term!r} (W x)"
+    return f"covariate {term!r}"
+
+
+def _check_identified(
+    d: _Design,
+    raw: _Raw,
+    names: Sequence[tuple[str, str]],
+    *,
+    fe_type: str,
+    func: str = "",
+) -> None:
+    """Raise ``ValueError`` when a regressor is absorbed by the effects or collinear.
+
+    A column is absorbed when the fixed-effects transformation leaves less than 1e-8 of
+    its (centered) norm. A column is collinear when, after standardizing, less than
+    1e-8 of it is left once the earlier columns are projected out (modified
+    Gram-Schmidt, applied twice). Either way the coefficients are not identified, and
+    the likelihood would return arbitrary estimates with exploding standard errors.
+    """
+    prefix = f"{func}: " if func else ""
+    k = d.z.shape[1]
+    if not k:
+        return
+    raw_flat = _flat(raw.z)
+    absorbed, collinear = [], []
+    basis: list[np.ndarray] = []
+    for j in range(k):
+        centered = raw_flat[:, j] - raw_flat[:, j].mean()
+        scale = float(np.linalg.norm(centered))
+        col = d.z[:, j]
+        size = float(np.linalg.norm(col))
+        if scale == 0.0 or size <= 1e-8 * scale:
+            absorbed.append(names[j])
+            continue
+        v = col / size
+        for _ in range(2):
+            for q in basis:
+                v = v - (q @ v) * q
+        left = float(np.linalg.norm(v))
+        if left <= 1e-8:
+            collinear.append(names[j])
+        else:
+            basis.append(v / left)
+    if absorbed:
+        what = ", ".join(_describe_term(nm) for nm in absorbed)
+        raise ValueError(
+            f"{prefix}{what}: no variation left after removing the "
+            f"{_FE_WORDS[fe_type]} fixed effects in the estimation sample (it is "
+            "absorbed by them); drop it from the model"
+        )
+    if collinear:
+        what = ", ".join(_describe_term(nm) for nm in collinear)
+        hint = ""
+        if any(eq == "Wx" for eq, _ in collinear):
+            hint = (
+                " (a covariate that varies only over time has W x = x under "
+                "row-standardized weights; leave it out of durbin=)"
+            )
+        raise ValueError(
+            f"{prefix}{what}: perfectly collinear with the other regressors after "
+            f"removing the {_FE_WORDS[fe_type]} fixed effects{hint}"
+        )
+
+
 # ---------------------------------------------------------------------------
 # dynamic bias correction
 # ---------------------------------------------------------------------------
@@ -540,8 +623,12 @@ def _dynamic_bias_correction(
     ``1 - 1/n``. When there are ``m`` such eigenvalues, ``T m / (2 n (1 - rho))`` is added
     to the ``tau``, ``psi`` and ``rho`` entries. This ``O(1/T)`` term comes from the unit
     effects, so it applies to ``"ind"`` and ``"both"``. Time effects (``"time"``/``"both"``)
-    add the ``O(1/n)`` Lee & Yu (2010b) term ``- T H^-1 b`` with ``b_rho = 1/(1 - rho)`` and
-    ``b_sigma2 = 1/(2 sigma2)`` (Elhorst's direct-approach code, ``sar_jihai_time``). With
+    add the ``O(1/n)`` Lee & Yu (2010b) term ``- T H^-1 b`` with ``b_rho = 1'G1/n`` and
+    ``b_sigma2 = 1/(2 sigma2)``. Estimating the period means removes
+    ``tr(G 11'/n) = 1'G1/n`` from the expected score of ``rho``. That equals
+    ``1/(1 - rho)`` (Elhorst's direct-approach code, ``sar_jihai_time``) only when
+    every row of ``W`` sums to one. The general form keeps the correction right for
+    binary or other weights, and for row-standardized weights with islands. With
     time effects only there is no within-unit demeaning and hence no Nickell-type bias,
     so only the ``b`` term applies. A Monte Carlo on a 7x7 lattice (T = 8) confirmed it:
     adding the ``a`` term there pushes the bias of ``tau`` from about 0 to +0.10.
@@ -590,7 +677,7 @@ def _dynamic_bias_correction(
 
     if fe_type in ("time", "both"):
         b = np.zeros(len(params))
-        b[idx[("Spatial", "rho")]] = 1.0 / (1.0 - rho)
+        b[idx[("Spatial", "rho")]] = float(g.sum()) / n  # 1'G1/n
         b[idx[("Variance", "sigma2_e")]] = 1.0 / (2.0 * sigma2)
         corrected = corrected - n_periods * np.linalg.solve(hess, b)
     return corrected, m
@@ -659,6 +746,7 @@ def fit_spatial_panel(
     durbin_mask: Sequence[bool] | None = None,
     vce: str = "oim",
     dkraay_lags: int | None = None,
+    func: str = "",
 ) -> PanelFit:
     """Estimate a fixed-effects spatial panel model by (quasi) maximum likelihood.
 
@@ -684,6 +772,14 @@ def fit_spatial_panel(
         ``"oim"``, ``"cluster"`` (by unit) or ``"dkraay"``.
     dkraay_lags
         Bartlett lag truncation for Driscoll-Kraay (default ``floor(4 (T/100)^(2/9))``).
+    func
+        Caller name for error messages.
+
+    Raises
+    ------
+    ValueError
+        When a regressor is absorbed by the fixed effects or perfectly collinear with
+        the others in the estimation sample.
     """
     model = model.lower()
     if model not in MODELS:
@@ -721,6 +817,7 @@ def fit_spatial_panel(
         bmask=bmask,
         dmask=dmask,
     )
+    _check_identified(d, raw, names, fe_type=fe_type, func=func)
     n_periods = raw.y.shape[0]
     rho, lam, ok = _optimize(d)
     beta, e, _, _ = _profile_parts(d, rho, lam)

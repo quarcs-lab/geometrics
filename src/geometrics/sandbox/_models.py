@@ -59,7 +59,7 @@ def _true_impacts(
 
 def learn_spatial_spillovers(
     *,
-    side: int = 10,
+    side: int = 15,
     beta: float = 1.0,
     gamma: float = 0.5,
     rho: float = 0.5,
@@ -79,7 +79,8 @@ def learn_spatial_spillovers(
     Parameters
     ----------
     side
-        Lattice side length (n = side²).
+        Lattice side length (n = side², queen contiguity). With up to eight
+        neighbors per cell, ρ needs a few hundred units to be estimated tightly.
     beta
         Planted own-place coefficient on ``x``.
     gamma
@@ -207,7 +208,7 @@ def learn_spatial_spillovers(
 
 def learn_omitted_spatial_lag(
     *,
-    side: int = 10,
+    side: int = 15,
     beta: float = 1.0,
     rho: float = 0.7,
     noise: float = 0.5,
@@ -223,7 +224,8 @@ def learn_omitted_spatial_lag(
     Parameters
     ----------
     side
-        Lattice side length (n = side²).
+        Lattice side length (n = side², queen contiguity). With up to eight
+        neighbors per cell, ρ needs a few hundred units to be estimated tightly.
     beta
         Planted coefficient on ``x``.
     rho

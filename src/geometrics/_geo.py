@@ -16,11 +16,14 @@ Four building blocks keep the geometry handling uniform across the library:
 
 from __future__ import annotations
 
+import datetime as dt
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 from pandas.api import types as pdt
 
@@ -666,6 +669,49 @@ def _align_panel_wide(
     return values, ids, periods, info
 
 
+def _ordered_periods(values: Sequence[Any]) -> tuple[list[Any], str]:
+    """Sort period labels in time order and say whether they are equally spaced.
+
+    Numbers sort numerically, and so do strings that all parse as numbers ("1" ...
+    "12" would otherwise sort as 1, 10, 11, 12, 2, ...). Datetimes and pandas Periods
+    sort chronologically. Returns ``(periods, spacing)`` with ``spacing`` one of
+    ``"equal"``, ``"unequal"`` or ``"unknown"`` (labels without a numeric scale).
+    """
+    vals = list(values)
+    if not vals:
+        return [], "unknown"
+    positions: np.ndarray | None = None
+    if all(
+        isinstance(v, int | float | np.number) and not isinstance(v, bool) for v in vals
+    ):
+        periods = sorted(vals)
+        positions = np.asarray(periods, dtype=float)
+    elif all(isinstance(v, pd.Period) for v in vals):
+        periods = sorted(vals)
+        positions = np.asarray([v.ordinal for v in periods], dtype=float)
+    elif all(isinstance(v, pd.Timestamp | np.datetime64 | dt.date) for v in vals):
+        periods = sorted(vals, key=pd.Timestamp)
+        if len(periods) < 3:
+            return periods, "equal"
+        freq = pd.infer_freq(pd.DatetimeIndex(periods))
+        return periods, "equal" if freq is not None else "unknown"
+    else:
+        numeric = pd.to_numeric(
+            pd.Series(vals, dtype=object).astype(str), errors="coerce"
+        )
+        if bool(numeric.notna().all()):
+            order = np.argsort(numeric.to_numpy(dtype=float), kind="mergesort")
+            periods = [vals[i] for i in order]
+            positions = numeric.to_numpy(dtype=float)[order]
+        else:
+            return sorted(vals, key=str), "unknown"
+    if len(positions) < 3:
+        return periods, "equal"
+    gaps = np.diff(positions)
+    equal = bool(np.allclose(gaps, gaps[0]) and gaps[0] > 0)
+    return periods, "equal" if equal else "unequal"
+
+
 def _align_panel_long(
     df: pd.DataFrame,
     cols: list[str],
@@ -687,6 +733,11 @@ def _align_panel_long(
     outside ``w`` (warned), reindex to the full unit-by-period grid, and drop every unit
     with a missing period or a missing value in ``cols`` (auto-balancing, warned). When
     units drop, ``w`` is restricted to the kept units and its transform re-applied.
+    Duplicate ``(entity, time)`` rows that disagree on ``cols`` raise ``ValueError``,
+    identical ones are dropped (warned), and so are rows without an entity or period.
+    Periods are ordered by :func:`_ordered_periods`, and periods without a single
+    observation are dropped (warned). ``cols`` may include ``time`` (a trend), but not
+    ``entity``.
 
     Returns
     -------
@@ -694,7 +745,8 @@ def _align_panel_long(
         ``(panel, w, info)``: ``panel`` has columns ``[entity, time, *cols]`` sorted by
         period then ``w`` order; ``w`` the (possibly restricted) weights with
         ``w.n == n``; ``info`` a dict with keys ``notes`` (tuple), ``ids``, ``periods``,
-        ``n``, ``n_periods``, ``dropped`` (list of dropped unit ids) and ``islands``.
+        ``n``, ``n_periods``, ``dropped`` (list of dropped unit ids), ``islands`` and
+        ``spacing`` (``"equal"``, ``"unequal"`` or ``"unknown"`` period spacing).
     """
     df = ensure_dataframe(df)
     cols = list(dict.fromkeys(cols))
@@ -714,14 +766,46 @@ def _align_panel_long(
                 "— build w from the same gdf (e.g. make_weights(gdf))"
             )
 
-    sub = df[[entity, time, *cols]]
-    dup = sub.duplicated(subset=[entity, time])
-    if bool(dup.any()):
-        sub = sub.drop_duplicates(subset=[entity, time], keep="first")
-        notes.append(
-            f"{func}: kept the first of {int(dup.sum())} duplicate "
-            f"({entity!r}, {time!r}) row(s)"
+    if entity in cols:
+        raise ValueError(f"{func}: the entity column {entity!r} cannot be a variable")
+    vcols = [c for c in cols if c != time]  # time may double as a value (a trend)
+    sub = df[[entity, time, *vcols]]
+    for col in cols:
+        values = df[col]
+        if pd.api.types.is_numeric_dtype(values) and bool(
+            np.isinf(values.to_numpy(dtype=float)).any()
+        ):
+            raise ValueError(f"{func}: column {col!r} contains infinite values")
+
+    no_key = sub[[entity, time]].isna().any(axis=1)
+    if bool(no_key.any()):
+        msg = (
+            f"{func}: dropped {int(no_key.sum())} row(s) with a missing {entity!r} or "
+            f"{time!r}"
         )
+        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        notes.append(msg)
+        sub = sub.loc[~no_key]
+
+    dup = sub.duplicated(subset=[entity, time], keep=False)
+    if bool(dup.any()):
+        groups = sub.loc[dup].groupby([entity, time], sort=False, dropna=False)
+        if vcols:
+            clash = groups[vcols].nunique(dropna=False).gt(1).any(axis=1)
+            clash_keys = list(clash[clash].index)
+        else:
+            clash_keys = []
+        if clash_keys:
+            raise ValueError(
+                f"{func}: {len(clash_keys)} ({entity!r}, {time!r}) pair(s) appear more "
+                f"than once with different values (e.g. {clash_keys[:3]}) — keep one "
+                "row per unit and period"
+            )
+        n_extra = int(sub.duplicated(subset=[entity, time]).sum())
+        sub = sub.drop_duplicates(subset=[entity, time], keep="first")
+        msg = f"{func}: dropped {n_extra} exact duplicate ({entity!r}, {time!r}) row(s)"
+        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        notes.append(msg)
 
     keys = sub[entity]
     if not set(keys.dropna()) & set(w_ids):
@@ -752,15 +836,28 @@ def _align_panel_long(
         notes.append(msg)
         sub = sub.loc[~sub[entity].isin(extra)]
 
-    periods = sorted(pd.unique(sub[time].dropna()).tolist())
+    periods, spacing = _ordered_periods(pd.unique(sub[time]).tolist())
+    grid = pd.MultiIndex.from_product([w_ids, periods], names=[entity, time])
+    full = sub.set_index([entity, time]).reindex(grid)
+    complete = ~full[vcols].isna().any(axis=1)
+    observed = complete.groupby(level=1, sort=False).any()
+    empty = [t for t in periods if not bool(observed.loc[t])]
+    if empty:
+        periods, spacing = _ordered_periods([t for t in periods if t not in set(empty)])
+        msg = (
+            f"{func}: dropped {len(empty)} period(s) without a single complete "
+            f"observation (e.g. {_first_ids(empty)})"
+        )
+        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        notes.append(msg)
+        grid = pd.MultiIndex.from_product([w_ids, periods], names=[entity, time])
+        full = full.reindex(grid)
     if len(periods) < min_periods:
         raise ValueError(
             f"{func}: needs at least {min_periods} periods in {time!r}, found "
             f"{len(periods)}"
         )
-    grid = pd.MultiIndex.from_product([w_ids, periods], names=[entity, time])
-    full = sub.dropna(subset=[time]).set_index([entity, time]).reindex(grid)
-    bad = full[cols].isna().any(axis=1).groupby(level=0, sort=False).any()
+    bad = full[vcols].isna().any(axis=1).groupby(level=0, sort=False).any()
     dropped = [i for i in w_ids if bool(bad.loc[i])]
     kept = [i for i in w_ids if not bool(bad.loc[i])]
     if dropped:
@@ -791,9 +888,11 @@ def _align_panel_long(
 
     panel = full.loc[kept].reset_index()
     order = {u: k for k, u in enumerate(kept)}
+    t_order = {t: k for k, t in enumerate(periods)}
     panel["_gm_pos"] = panel[entity].map(order)
-    panel = panel.sort_values([time, "_gm_pos"], kind="mergesort").drop(
-        columns="_gm_pos"
+    panel["_gm_t"] = panel[time].map(t_order)
+    panel = panel.sort_values(["_gm_t", "_gm_pos"], kind="mergesort").drop(
+        columns=["_gm_pos", "_gm_t"]
     )
     panel = panel.reset_index(drop=True)
     assert w_out.n == len(kept)  # the alignment contract
@@ -805,5 +904,6 @@ def _align_panel_long(
         "n_periods": len(periods),
         "dropped": dropped,
         "islands": islands,
+        "spacing": spacing,
     }
     return panel, w_out, info
