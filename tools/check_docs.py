@@ -33,6 +33,8 @@ DOCS = ROOT / "docs"
 SITE = DOCS / "_site"
 FREEZE = DOCS / "_freeze"
 DARK_PAPER = '"paper_bgcolor":"#0f2140"'
+#: Pages whose example draws a light figure on purpose (set_theme shows both themes).
+LIGHT_ON_PURPOSE = {"reference/set_theme.html": 1}
 LOCAL_PATH = re.compile(r"(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/)")
 COLAB = re.compile(
     r"https://colab\.research\.google\.com/github/quarcs-lab/geometrics/blob/"
@@ -87,10 +89,17 @@ def check_rendered() -> list[str]:
     for page in sorted(SITE.rglob("*.html")):
         rel = page.relative_to(SITE)
         html = page.read_text(encoding="utf-8", errors="replace")
+        light = []
         for i, call in enumerate(_plotly_calls(html), 1):
             n_figures += 1
             if DARK_PAPER not in call.replace(" ", ""):
-                problems.append(f"{rel}: figure {i} is not in the dark theme")
+                light.append(i)
+        allowed = LIGHT_ON_PURPOSE.get(rel.as_posix(), 0)
+        if len(light) != allowed:
+            problems.append(
+                f"{rel}: {len(light)} figure(s) not in the dark theme "
+                f"({light}; {allowed} expected)"
+            )
         match = LOCAL_PATH.search(html)
         if match:
             problems.append(f"{rel}: publishes a local path ({match.group(0)}...)")

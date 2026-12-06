@@ -142,9 +142,11 @@ focal[["direct", "indirect", "total", "p_direct", "p_indirect", "p_total"]].asty
 ```
 
 In this example, the total effect is about −0.017 without controls and −0.019
-with them. The indirect p-value moves from about 0.052 to 0.014. That illustrates
-how conditioning changes the fitted association; crossing the 5% threshold is
-not itself a test that the two model estimates differ.
+with them, and the indirect p-value falls from about 0.04 to about 0.01. That
+illustrates how conditioning changes the fitted association. It is not a test
+that the two estimates differ, and these impact p-values come from Monte-Carlo
+draws: they move a little with `seed=` and `n_draws=`, so a value near 0.05
+should not be read as settling which side of the line it falls on.
 
 The full table also reports the effects of the controls and includes standard
 errors and 5% significance flags:
