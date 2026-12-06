@@ -450,6 +450,15 @@ p code, li code, td code {
 .app-row {
   margin: 0.75rem 0 0.5rem;
 }
+// The home page's title is the hero image: keep its h1 for screen readers only.
+.gm-home #title-block-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 .gm-hero {
   position: relative;
   margin: 0.5rem 0 1.5rem;
