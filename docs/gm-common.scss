@@ -146,6 +146,9 @@ $gm-code-muted: #9fb2cc;
   background: $gm-code-bg;
   border: 1px solid $gm-code-line;
   border-radius: 0.75rem;
+  // The boxes are dark in both site themes: native scrollbars must be dark too.
+  color-scheme: dark;
+  scrollbar-color: rgba(125, 179, 238, 0.35) transparent;
 }
 .gm-code {
   margin: 1rem 0 1.25rem;

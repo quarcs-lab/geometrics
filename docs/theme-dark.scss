@@ -91,6 +91,11 @@ $gm-page-bg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' w
 
 /*-- scss:rules --*/
 
+// Native scrollbars and form controls follow the theme.
+:root {
+  color-scheme: dark;
+}
+
 .aa-DetachedOverlay, .aa-Panel, .aa-Form, .aa-DetachedSearchButton {
   background-color: $navy-850 !important;
   color: $slate-200 !important;
