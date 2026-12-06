@@ -82,7 +82,7 @@ jobs:
       - name: Fail on drift (ignoring the build stamp)
         run: |
           git diff --exit-code -I '_Notebook version: built .*' -- notebooks/
-          untracked=$(git status --porcelain --untracked-files=all -- notebooks/)
+          untracked=$(git ls-files --others --exclude-standard -- notebooks/)
           if [ -n "$untracked" ]; then
             echo "Generated notebooks are not committed:"; echo "$untracked"; exit 1
           fi
