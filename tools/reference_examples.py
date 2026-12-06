@@ -67,6 +67,13 @@ display(df.head())
 """
 
 
+#: Every result reads itself in plain language; the reading follows the output.
+READING = "display(Markdown(result.interpret()))"
+#: Recipes whose figure has two panels side by side: the docs give it a 760 px floor
+#: (scrolled sideways on a phone) so the panels stay readable.
+WIDE = {"explore_lisa_cluster_map"}
+
+
 def result(
     note: str,
     setup: str,
@@ -74,6 +81,8 @@ def result(
     output: str = "display(result.fig)",
     extra: str = "",
 ) -> Example:
+    if "interpret()" not in output:
+        output = f"{output}\n{READING}"
     return Example(note, setup, f"result = {call}\n{output}", extra)
 
 
@@ -94,15 +103,15 @@ EXAMPLES = {
         """gm.explore_moran_plot(
     df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996, permutations=99
 )""",
-        "print(result.interpret())\ndisplay(result.fig)",
+        "display(result.fig)\n" + READING,
     ),
     "explore_lisa_cluster_map": result(
-        "Map local clusters of initial log lights per person beside the Moran scatterplot; one legend shows or hides a cluster type in both panels. adjust=\"fdr\" controls the false-discovery rate across all districts. Treat local significance as exploratory; change the weights or the correction to check sensitivity.",
+        'Map local clusters of initial log lights per person beside the Moran scatterplot; one legend shows or hides a cluster type in both panels. adjust="fdr" controls the false-discovery rate across all districts. Treat local significance as exploratory; change the weights or the correction to check sensitivity.',
         INDIA_W,
         """gm.explore_lisa_cluster_map(
     df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996, adjust="fdr",
 )""",
-        "print(result.interpret())\ndisplay(result.fig)",
+        "display(result.fig)\n" + READING,
     ),
     "explore_moran_over_time": result(
         "Track spatial association in total lights across actual observation years. Use fixed district IDs and one graph to make the values comparable.",
@@ -132,7 +141,8 @@ sdm = gm.analyze_beta_convergence(
 print(f"OLS slope: {ols.beta_total:.4f}")
 print(f"SDM direct / indirect / total: {sdm.beta_direct:.4f} / "
       f"{sdm.beta_indirect:.4f} / {sdm.beta_total:.4f}")
-display(ols.fig)""",
+display(sdm.fig)
+display(Markdown(sdm.interpret()))""",
     ),
     "analyze_sigma_convergence": result(
         "Track dispersion in log GDP per person across Bolivian provinces. Falling dispersion is sigma convergence, a different question from beta catch-up.",
@@ -144,7 +154,7 @@ display(ols.fig)""",
         "Use Phillips-Sul log(t) tests to look for groups with shared paths in Bolivia. Clubs are data-driven; check sensitivity to the sample and series definition.",
         BOLIVIA,
         'gm.analyze_convergence_clubs(df, "ln_gdppc", gdf=gdf)',
-        "print(result.interpret())\ndisplay(result.df.head())",
+        "display(result.df.head())\ndisplay(result.fig)\n" + READING,
     ),
     "growth_cross_section": Example(
         "Turn initial and final observations into one row per Bolivian province. Growth is the log change divided by elapsed years.",
@@ -206,7 +216,7 @@ display(result.fig)""",
         "Compare income-class transitions conditional on neighboring provinces' income classes. This is descriptive, not a causal effect of neighbors.",
         BOLIVIA,
         'gm.analyze_spatial_markov(df, "gdppc", gdf=gdf, k=4, m=4)',
-        "print(result.interpret())\ndisplay(result.df.head())",
+        "display(result.df.head())\ndisplay(result.fig)\n" + READING,
         "dynamics",
     ),
     "analyze_inequality_over_time": result(
@@ -294,7 +304,8 @@ for method, (args, question) in SANDBOXES.items():
         + question,
         "",
         f"gm.{method}({args}, seed=42)",
-        "display(result.data.head())\ndisplay(result.df.head())\nprint(result.interpret())\ndisplay(result.fig)",
+        "display(result.data.head())\ndisplay(result.df.head())\ndisplay(result.fig)\n"
+        + READING,
         "dynamics" if method in {"learn_markov_chains", "learn_spatial_markov"} else "",
     )
 
@@ -408,7 +419,7 @@ display(gm.explore_choropleth_map(df, "gdppc", gdf=gdf, period=2012).fig)""",
             """from IPython.display import Markdown
 
 display(Markdown(gm.explain("beta_convergence").to_markdown()))
-print(gm.analyze_beta_convergence(df, "gdppc").interpret())""",
+display(Markdown(gm.analyze_beta_convergence(df, "gdppc").interpret()))""",
         ),
         "list_topics": Example(
             "Browse canonical explainer keys and open one. This registry requires no dataset.",

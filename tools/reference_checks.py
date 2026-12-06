@@ -197,7 +197,7 @@ assert flagged_fdr <= flagged
 assert (fdr.df["p_adj"] >= fdr.df["p_sim"]).all()
 print(f"{len(flagged)} clusters unadjusted, {len(flagged_fdr)} after FDR")
 display(result.fig)""",
-            "Inspect the block edges. Why might a known high cell there fail the local significance filter? Then try adjust=\"bonferroni\" with permutations=499: how many cells can still be significant?",
+            'Inspect the block edges. Why might a known high cell there fail the local significance filter? Then try adjust="bonferroni" with permutations=499: how many cells can still be significant?',
         ),
         "explore_moran_over_time": Check(
             "Moran's I is unchanged by a positive rescaling and a common shift. Each synthetic period rescales the same pattern.",

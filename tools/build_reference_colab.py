@@ -1,7 +1,10 @@
 #!/usr/bin/env python
-"""Build standalone reference notebooks, add Quarto links, and check coverage.
+"""Build standalone reference notebooks, enrich the reference pages, and check coverage.
 
-Run after `quartodoc build` with --add-links to decorate generated pages.
+Run after `quartodoc build` with --add-links to decorate the generated pages: the Open
+in Colab / Verify in Colab buttons at the top, the signature marked as such for the code
+boxes, and an executed Example section (the function's recipe from
+tools/reference_examples.py, with its figure and plain-language reading).
 Run with --execute in an environment with the project and all extras installed.
 """
 
@@ -10,6 +13,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote
@@ -18,15 +22,15 @@ import nbformat
 import yaml
 from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
 from reference_checks import CHECKS
-from reference_examples import APPS, EXAMPLES
+from reference_examples import APPS, EXAMPLES, WIDE
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 NOTEBOOKS = ROOT / "notebooks" / "reference"
 VERIFICATION = NOTEBOOKS / "verification"
 BUTTONS = {
-    "usage": ("Open in Colab", "btn-outline-primary"),
-    "verification": ("Verify in Colab", "btn-outline-secondary"),
+    "usage": ("Open in Colab", "gm-btn--colab"),
+    "verification": ("Verify in Colab", "gm-btn--verify"),
 }
 REPO = "quarcs-lab/geometrics"
 SITE = "https://quarcs-lab.github.io/geometrics"
@@ -35,9 +39,19 @@ SITE = "https://quarcs-lab.github.io/geometrics"
 PACKAGE_REF = "dca35e7fa1089d4a20e41ba4b1243ea72ccc3ca2"
 OPENING = "<!-- geometrics-reference-colab -->"
 CLOSING = "<!-- /geometrics-reference-colab -->"
+EXAMPLE_OPENING = "<!-- geometrics-reference-example -->"
+EXAMPLE_CLOSING = "<!-- /geometrics-reference-example -->"
+SIGNATURE_FENCE = "```{.python .gm-signature}"
+APP_COMMANDS = {
+    "ExploreApp": ("geometrics-explore", "https://geometrics-explore.streamlit.app/"),
+    "AnalyzeApp": ("geometrics-analyze", "https://geometrics-analyze.streamlit.app/"),
+    "LearnApp": ("geometrics-learn", "https://geometrics-learn.streamlit.app/"),
+}
 SETUP = """\
 import geometrics as gm
-from IPython.display import display
+from IPython.display import Markdown, display
+
+gm.set_theme("dark")  # the docs' look; "light" (the default) suits white pages
 
 try:
     import google.colab  # Only present in Colab.
@@ -175,35 +189,113 @@ def colab_url(name: str, ref: str, kind: str) -> str:
     return f"https://colab.research.google.com/github/{REPO}/blob/{quote(ref, safe='/')}/{path}"
 
 
+def _strip_block(content: str, opening: str, closing: str) -> str:
+    """Remove a previously inserted marker block, so enrichment is idempotent."""
+    if opening not in content:
+        return content
+    before, rest = content.split(opening, 1)
+    _, after = rest.split(closing, 1)
+    return before.rstrip("\n") + "\n\n" + after.lstrip("\n")
+
+
+SPHINX_ROLE = re.compile(
+    r":(?:py:)?(?:class|func|meth|attr|mod|data|exc|obj):`~?([^`]+)`"
+)
+
+
+def _plain_roles(text: str) -> str:
+    """Render Sphinx cross-reference roles as code (quartodoc prints them verbatim).
+
+    ``:class:`~esda.moran.Moran``` becomes ```Moran``` (the ``~`` form shows the last
+    component, as Sphinx does); ``:func:`geometrics.set_theme``` stays fully qualified.
+    """
+
+    def plain(match: re.Match[str]) -> str:
+        target = match.group(1)
+        if match.group(0).split("`", 1)[1].startswith("~"):
+            target = target.rsplit(".", 1)[-1]
+        return f"`{target}`"
+
+    return SPHINX_ROLE.sub(plain, text)
+
+
+def example_section(name: str) -> str:
+    """The page's Example section: the recipe as one executed cell (apps: static)."""
+    example = EXAMPLES[name]
+    heading = "## Example {.doc-section .doc-section-example}"
+    if name in APPS:
+        command, url = APP_COMMANDS[name]
+        return (
+            f"{heading}\n\n"
+            f"Start the no-code app for {APPS[name]} on your computer (it opens in "
+            "your browser), or use the hosted version.\n\n"
+            f"```python\nfrom geometrics.streamlit_app import {name}\n\n"
+            f"app = {name}(port=8501)  # starts the app and opens it in your browser\n"
+            "# ... explore ...\n"
+            "app.terminate()  # stops the server when finished\n```\n\n"
+            "Or from a terminal:\n\n"
+            f'```bash\npip install "geometrics[streamlit]"\n{command}\n```\n\n'
+            f"[Launch the hosted app]({url}){{.gm-btn .gm-btn--app .gm-btn--sm "
+            'target="_blank" rel="noopener"}\n'
+        )
+    options = ["#| warning: false"]
+    if name in WIDE:
+        options.append("#| classes: gm-wide")
+    code = "\n".join(
+        [
+            *options,
+            "import geometrics as gm",
+            "from IPython.display import Markdown, display",
+            "",
+            *([example.setup.strip(), ""] if example.setup.strip() else []),
+            example.run.strip(),
+        ]
+    )
+    return f"{heading}\n\n{example.note}\n\n```{{python}}\n{code}\n```\n"
+
+
 def add_links(names: list[str], ref: str) -> None:
-    """Insert two top-of-page links without hand-editing generated files."""
+    """Decorate each generated page: buttons, signature box, executed Example."""
     for name in names:
         page = DOCS / "reference" / f"{name}.qmd"
         content = page.read_text(encoding="utf-8")
-        if OPENING in content:
-            before, rest = content.split(OPENING, 1)
-            _, after = rest.split(CLOSING, 1)
-            content = before.rstrip("\n") + "\n\n" + after.lstrip("\n")
+        content = _strip_block(content, OPENING, CLOSING)
+        content = _strip_block(content, EXAMPLE_OPENING, EXAMPLE_CLOSING)
         heading, separator, body = content.partition("\n")
         if not separator or not heading.startswith(f"# {name} "):
             raise SystemExit(f"Unexpected Quartodoc page title in {page}")
-        links = " ".join(
-            f"[{label}]({colab_url(name, ref, kind)}){{.btn .{style} .btn-sm}}"
+        body = _plain_roles(body.lstrip())
+        if body.startswith("```python\n"):
+            body = SIGNATURE_FENCE + body[len("```python") :]
+        elif not body.startswith(SIGNATURE_FENCE):
+            raise SystemExit(f"No signature block under the title of {page}")
+        usage, verification = (
+            f"[{label}]({colab_url(name, ref, kind)})"
+            f"{{.gm-btn .{style} .gm-btn--sm"
+            + (' data-gm-notebook="usage"' if kind == "usage" else "")
+            + ' target="_blank" rel="noopener"}'
             for kind, (label, style) in BUTTONS.items()
         )
+        actions = f"::: {{.gm-ref-actions}}\n{usage} {verification}\n:::"
         page.write_text(
-            f"{heading}\n\n{OPENING}\n{links}\n{CLOSING}\n\n{body.lstrip()}",
+            f"{heading}\n\n{OPENING}\n{actions}\n{CLOSING}\n\n{body.rstrip()}\n\n"
+            f"{EXAMPLE_OPENING}\n{example_section(name)}{EXAMPLE_CLOSING}\n",
             encoding="utf-8",
         )
+    index = DOCS / "reference" / "index.qmd"
+    index.write_text(_plain_roles(index.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+EXAMPLE_SECTION = re.compile(r'<section[^>]*class="[^"]*\bdoc-section-example(?![\w-])')
 
 
 def check_rendered(names: list[str], ref: str) -> None:
-    """Verify each rendered page's button points at the matching notebook."""
+    """Verify each rendered page: buttons, signature, and an executed Example."""
 
     class Links(HTMLParser):
         def __init__(self) -> None:
             super().__init__()
-            self.colab: list[tuple[str, set[str]]] = []
+            self.colab: list[tuple[str, set[str], dict[str, str | None]]] = []
 
         def handle_starttag(
             self, tag: str, attrs: list[tuple[str, str | None]]
@@ -214,17 +306,49 @@ def check_rendered(names: list[str], ref: str) -> None:
                 f"https://colab.research.google.com/github/{REPO}/"
             ):
                 classes = set((attrs_by_name.get("class") or "").split())
-                self.colab.append((href, classes))
+                self.colab.append((href, classes, attrs_by_name))
 
+    problems: list[str] = []
     for name in names:
         page = DOCS / "_site" / "reference" / f"{name}.html"
+        html = page.read_text(encoding="utf-8")
         links = Links()
-        links.feed(page.read_text(encoding="utf-8"))
+        links.feed(html)
         for kind, (_, style) in BUTTONS.items():
             expected = colab_url(name, ref, kind)
-            matches = [classes for href, classes in links.colab if href == expected]
-            if len(matches) != 1 or not {"btn", style} <= matches[0]:
-                raise SystemExit(f"Missing or duplicate {kind} Colab button in {page}")
+            matches = [
+                (classes, attrs)
+                for href, classes, attrs in links.colab
+                if href == expected
+            ]
+            if len(matches) != 1 or not {"gm-btn", style} <= matches[0][0]:
+                problems.append(f"{name}: missing or duplicate {kind} Colab button")
+            elif kind == "usage" and matches[0][1].get("data-gm-notebook") != "usage":
+                problems.append(f"{name}: the usage button lacks data-gm-notebook")
+        if "gm-signature" not in html:
+            problems.append(f"{name}: the signature is not marked .gm-signature")
+        if "doc-section-examples" in html:
+            problems.append(f"{name}: a docstring Examples section came back")
+        sections = EXAMPLE_SECTION.findall(html)
+        if len(sections) != 1:
+            problems.append(f"{name}: {len(sections)} Example sections (want 1)")
+            continue
+        example = html[EXAMPLE_SECTION.search(html).start() :]
+        if 'class="sourceCode' not in example:
+            problems.append(f"{name}: the Example has no code box")
+        if "cell-output-error" in example:
+            problems.append(f"{name}: the Example raised an error")
+        if name in APPS:
+            continue
+        run = EXAMPLES[name].run
+        if "cell-output" not in example:
+            problems.append(f"{name}: the Example produced no output")
+        if "interpret()" in run and "cell-output-markdown" not in example:
+            problems.append(f"{name}: the Example's reading is missing")
+        if ".fig)" in run and "plotly-graph-div" not in example:
+            problems.append(f"{name}: the Example's figure is missing")
+    if problems:
+        raise SystemExit("Rendered reference pages:\n  " + "\n  ".join(problems))
 
 
 def execute(names: list[str]) -> None:
