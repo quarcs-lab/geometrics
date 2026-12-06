@@ -1,0 +1,12 @@
+{
+  "hash": "83a90552df00014d0d6af1c016671d97",
+  "result": {
+    "engine": "jupyter",
+    "markdown": "---\ntitle: list_topics\n---\n\n\n\n<!-- geometrics-reference-colab -->\n::: {.gm-ref-actions}\n[Open in Colab](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/reference/list_topics.ipynb){.gm-btn .gm-btn--colab .gm-btn--sm data-gm-notebook=\"usage\" target=\"_blank\" rel=\"noopener\"} [Verify in Colab](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/reference/verification/list_topics.ipynb){.gm-btn .gm-btn--verify .gm-btn--sm target=\"_blank\" rel=\"noopener\"}\n:::\n<!-- /geometrics-reference-colab -->\n\n```{.python .gm-signature}\nlist_topics()\n```\n\nReturn the sorted list of canonical topic keys (for app menus and docs).\n\n<!-- geometrics-reference-example -->\n## Example {.doc-section .doc-section-example}\n\nBrowse canonical explainer keys and open one. This registry requires no dataset.\n\n\n::: {#9f14bdb5 .cell execution_count=1}\n``` {.python .cell-code}\nimport geometrics as gm\nfrom IPython.display import Markdown, display\n\ntopics = gm.list_topics()\nprint([topic for topic in topics if \"convergence\" in topic])\nprint(gm.explain(\"beta_convergence\").to_markdown()[:400])\n```\n\n::: {.cell-output .cell-output-stdout}\n```\n['beta_convergence', 'convergence_clubs', 'sigma_convergence', 'spatial_convergence']\n### Beta convergence\n\n**What it is.** β-convergence asks whether units that start *behind* grow *faster* and so catch up. The test regresses each unit's average growth rate over a horizon on its **initial level** — canonically the growth of GDP per capita on initial log GDP per capita. A **negative** slope β is convergence: lower starting points are associated with faster growth. The slope maps to\n```\n:::\n:::\n\n\n<!-- /geometrics-reference-example -->\n\n",
+    "supporting": [
+      "list_topics_files"
+    ],
+    "filters": [],
+    "includes": {}
+  }
+}
