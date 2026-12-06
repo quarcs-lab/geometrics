@@ -2,7 +2,82 @@
 title: "Changelog"
 ---
 
-## Unreleased
+## 0.2.2
+
+### Breaking changes
+
+- `explore_lisa_cluster_map(...).fig` is now the Moran scatterplot and the cluster
+  map side by side, linked through one legend. The map alone is `.fig_map` (or pass
+  `panels="map"`); `.fig_scatter` is unchanged. `.df` gains a `p_adj` column.
+- `analyze_spatial_diagnostics(...).recommendation` returns the model acronyms
+  `"sar"` / `"sem"` (it returned `"lag"` / `"error"`).
+- The spatial panel result's `vce` field, and its glance column, are now
+  `vcov_type` (`vcov` already held the matrix). `res.vce` still works, with a
+  warning, until 0.2.3.
+- `analyze_spatial_model`, `analyze_spatial_model_by_weights`,
+  `analyze_beta_convergence` and `analyze_spatial_panel_model` default to
+  `seed=12345` (was 20250620), like the permutation tests, so their Monte-Carlo
+  impact standard errors differ slightly from 0.2.1. Point estimates are unchanged.
+- The GWR / MGWR maps and the fixed-effects maps of `analyze_beta_convergence` and
+  `analyze_spatial_panel_model` now draw on basemap tiles by default
+  (`tiles="auto"`). Pass `tiles=None` for a tile-free map (deterministic PNG export).
+
+### Renamed (the old spellings warn, and are removed in 0.2.3)
+
+- Spatial models are named by their acronyms everywhere: `model="sar"`, `"sem"`,
+  `"sdm"`, `"sdem"` (were `"lag"`, `"error"`, `"durbin"`, `"durbin_error"`).
+- `analyze_spatial_panel_model(vcov=..., n_draws=..., impacts_vcov=...)` (were `vce=`,
+  `nsim=`, `vceeffects=`); `res.options` uses the new keys.
+- `analyze_beta_convergence(w=...)`: the `weights=` alias is deprecated.
+
+The old spellings raise a `GeometricsDeprecationWarning`, a `FutureWarning`, so it
+shows in notebooks and scripts alike.
+
+### New
+
+- Dark theme: `gm.set_theme("dark")` draws every figure and Great Table in the dark
+  navy look of this site; `gm.get_theme()` reports the current one. Every
+  `explore_*` / `analyze_*` function also takes `theme=` for one call. Maps take
+  `tiles="auto"`: a light or dark basemap to match the theme.
+- `explore_lisa_cluster_map(adjust="fdr" | "bonferroni")` corrects the local
+  p-values for testing every unit at once (Benjamini-Hochberg false-discovery rate,
+  or Bonferroni), and warns when the permutations are too few for any unit to
+  reach significance after the correction. `panels="both" | "map" | "scatter"`
+  chooses what `.fig` holds.
+- Results display themselves in a notebook: their figure (or table), then their
+  plain-language reading. `repr()` is one compact line.
+- `gm.GeometricsWarning` and `gm.GeometricsDeprecationWarning` are exported, so
+  warnings can be filtered by class.
+- The three Streamlit apps use the same dark navy look, wherever they are started
+  from.
+
+### Fixes
+
+- The Analyze app's convergence pages open on a variable they can analyze: a level
+  that changes over time (India: total night lights; Bolivia: GDP per person, not
+  its log). They used to open on the dataset's outcome, India's 1996-2010 growth
+  rate, which β and σ convergence refuse. Units whose level is ever zero or negative
+  are left out, with a note, as in the convergence article. The Markov, inequality,
+  Moran-over-time and distribution pages also open on a variable that changes over
+  time, and the inequality page leaves out the units the Theil index cannot take.
+- `analyze_inequality_over_time`: an axis that shows several measures is titled
+  "Inequality index" (the legend names them); the list of names overflowed it.
+- When the rows of `df` cover only some of the units of `w`, the weights description
+  (`w_spec`, figure subtitles) says so: "n=519 of 520", not "n=520".
+- Table titles of the spatial models keep their capitals ("Spatial Durbin (SDM)",
+  "OLS"; they read "Spatial durbin (sdm)", "Ols").
+- Warnings point at the line of your code that triggered them, whatever decorators
+  sit in between.
+
+### Docs
+
+- The site opens in a dark navy theme, with a toggle to a light one. Every code
+  block sits in a box with Copy and, where the page has a notebook, Open in Colab.
+- Every reference page runs its example live, with the figure and its reading. The
+  docstrings no longer carry examples; the reference pages and their notebooks do.
+- Every article has a Colab notebook, and so does the home page.
+
+### Spatial panel models
 
 - `analyze_spatial_panel_model()` refuses inputs that used to return numbers without
   meaning, with an error that names the problem:
@@ -22,10 +97,12 @@ title: "Changelog"
     sums to one, and left `rho` uncorrected under binary weights;
   - variable labels no longer rename model parameters (a covariate labelled like
     `rho`);
-  - the time column can be a covariate (a trend), and `dkraay_lags`/`nsim` accept
+  - the time column can be a covariate (a trend), and `dkraay_lags`/`n_draws` accept
     integral floats. `options["dkraay_lags"]` records the lag actually used;
   - a period with no data is dropped instead of dropping every unit, and the
     Monte-Carlo impacts warn when too few draws are stationary.
+### Sandboxes
+
 - `sandbox` lattices now have complete contiguity graphs. The cell edges drifted by
   a rounding error, and `Queen`/`Rook` kept only 192 of the 420 links of an 8x8
   lattice. `learn_spatial_spillovers` and `learn_omitted_spatial_lag` now default to
