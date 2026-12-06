@@ -184,6 +184,8 @@ quartodoc:
         - build_data_dict
         - set_palette
         - get_palette
+        - set_theme
+        - get_theme
         - explain
         - list_topics
     - title: Interactive apps

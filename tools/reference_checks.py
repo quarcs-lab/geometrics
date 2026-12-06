@@ -697,6 +697,40 @@ finally:
 print("Restored:", gm.get_palette())""",
             "Run this after another palette notebook and make sure the prior setting is restored.",
         ),
+        "set_theme": Check(
+            "The theme changes how figures look, never what they show: the same map has identical data in both themes, and only its backgrounds and neutral class differ.",
+            HOT,
+            """prior = gm.get_theme()
+try:
+    gm.set_theme("light")
+    light = gm.explore_lisa_cluster_map(df, "y", gdf=gdf, w=w, permutations=99, seed=1, panels="map")
+    gm.set_theme("dark")
+    assert gm.get_theme() == "dark"
+    dark = gm.explore_lisa_cluster_map(df, "y", gdf=gdf, w=w, permutations=99, seed=1, panels="map")
+finally:
+    gm.set_theme(prior)
+assert gm.get_theme() == prior
+assert light.df.equals(dark.df)
+assert light.fig.layout.paper_bgcolor in (None, "white", "#fff", "#ffffff")
+assert dark.fig.layout.template.layout.paper_bgcolor == "#0f2140"
+ns = {t.name: t for t in dark.fig.data}["Not significant"]
+assert ns.colorscale[0][1] == "#3b4a63"
+print("Same clusters in both themes:", light.df["cluster"].value_counts().to_dict())""",
+            "Pass theme='dark' to one call while the package-wide theme is light, then check get_theme() afterwards.",
+        ),
+        "get_theme": Check(
+            "The getter reports the package-wide theme and is unaffected by a per-call theme= override.",
+            HOT,
+            """prior = gm.get_theme()
+try:
+    gm.set_theme("light")
+    gm.explore_lisa_cluster_map(df, "y", gdf=gdf, w=w, permutations=99, theme="dark")
+    assert gm.get_theme() == "light"
+finally:
+    gm.set_theme(prior)
+print("Restored:", gm.get_theme())""",
+            "Call set_theme('dark') first and confirm the getter follows it.",
+        ),
         "explain": Check(
             "Concept explainers require no dataset. Verify the known key returns the corresponding structured teaching text.",
             "",

@@ -141,3 +141,114 @@ def test_annotation_corner_avoids_the_data_mass():
         "xanchor": "left",
         "yanchor": "top",
     }
+
+
+# --- light / dark themes -------------------------------------------------------------
+
+
+def test_light_theme_keeps_todays_template_values():
+    from geometrics._theme import LIGHT, _build_template
+
+    tmpl = _build_template(LIGHT)
+    assert tmpl.layout.font.color == "#2a2a2a"
+    assert tmpl.layout.xaxis.gridcolor == "rgba(0,0,0,0.06)"
+    assert tmpl.layout.legend.bgcolor == "rgba(255,255,255,0.6)"
+    # The light template never sets backgrounds: plotly_white's white shows through.
+    assert tmpl.layout.paper_bgcolor is None and tmpl.layout.plot_bgcolor is None
+
+
+def test_dark_template_is_navy():
+    from geometrics._theme import TEMPLATE_NAME_DARK
+
+    tmpl = pio.templates[TEMPLATE_NAME_DARK]
+    assert tmpl.layout.paper_bgcolor == "#0f2140"
+    assert tmpl.layout.plot_bgcolor == "#0f2140"
+    assert tmpl.layout.font.color == "#e2e8f0"
+    assert list(tmpl.layout.colorway) == COLOR_SEQUENCE  # data colors do not change
+
+
+def test_set_theme_switches_default_template_and_validates():
+    import pytest
+
+    import geometrics as gm
+
+    assert gm.get_theme() == "light"
+    gm.set_theme("dark")
+    assert gm.get_theme() == "dark"
+    assert pio.templates.default == "plotly_dark+geometrics_dark"
+    fig = apply_default_layout(go.Figure())
+    assert fig.layout.template.layout.paper_bgcolor == "#0f2140"
+    gm.set_theme("light")
+    assert pio.templates.default == f"plotly_white+{TEMPLATE_NAME}"
+    with pytest.raises(ValueError, match="theme must be one of"):
+        gm.set_theme("blue")
+
+
+def test_use_theme_overrides_one_block_and_none_inherits():
+    from geometrics._theme import get_theme, use_theme
+
+    with use_theme("dark"):
+        assert get_theme() == "dark"
+        with use_theme(None):
+            assert get_theme() == "dark"
+        with use_theme("light"):
+            assert get_theme() == "light"
+        assert get_theme() == "dark"
+    assert get_theme() == "light"
+
+
+def test_override_does_not_leak_into_other_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from geometrics._theme import get_theme, use_theme
+
+    with use_theme("dark"), ThreadPoolExecutor(1) as pool:
+        assert pool.submit(get_theme).result() == "light"
+
+
+def test_theme_tokens_follow_the_active_theme():
+    import geometrics as gm
+    from geometrics._theme import LISA_COLORS, ink, lisa_colors, resolve_tiles
+
+    assert resolve_tiles("auto") == "carto-positron"
+    assert (
+        resolve_tiles(None) is None
+        and resolve_tiles("open-street-map") == "open-street-map"
+    )
+    assert lisa_colors() == LISA_COLORS
+    assert ink(0.5) == "rgba(0,0,0,0.5)"
+    gm.set_theme("dark")
+    assert resolve_tiles("auto") == "carto-darkmatter"
+    assert lisa_colors()["Not significant"] == "#3b4a63"
+    assert {k: v for k, v in lisa_colors().items() if k != "Not significant"} == {
+        k: v for k, v in LISA_COLORS.items() if k != "Not significant"
+    }
+    assert ink(0.5) == "rgba(226,232,240,0.5)"
+
+
+def test_palette_and_theme_are_independent():
+    import geometrics as gm
+    from geometrics._theme import COLOR_SEQUENCE_COLORBLIND, TEMPLATE_NAME_DARK
+
+    try:
+        gm.set_palette("colorblind")
+        gm.set_theme("dark")
+        assert list(pio.templates[TEMPLATE_NAME_DARK].layout.colorway) == (
+            COLOR_SEQUENCE_COLORBLIND
+        )
+        assert pio.templates[TEMPLATE_NAME_DARK].layout.paper_bgcolor == "#0f2140"
+    finally:
+        gm.set_palette("default")
+
+
+def test_style_gt_is_a_noop_in_light_and_navy_in_dark():
+    import pandas as pd
+    from great_tables import GT
+
+    import geometrics as gm
+    from geometrics._theme import style_gt
+
+    gt = GT(pd.DataFrame({"a": [1.0]}))
+    assert style_gt(gt) is gt
+    gm.set_theme("dark")
+    assert "#0f2140" in style_gt(gt).as_raw_html()

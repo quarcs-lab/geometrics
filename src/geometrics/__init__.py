@@ -81,7 +81,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     "geometrics._labels": ("set_labels", "resolve_label"),
     "geometrics._roles": ("set_roles",),
     "geometrics._data_dict": ("build_data_dict",),
-    "geometrics._theme": ("set_palette", "get_palette"),
+    "geometrics._theme": ("set_palette", "get_palette", "set_theme", "get_theme"),
     "geometrics._warnings": ("GeometricsWarning", "GeometricsDeprecationWarning"),
     "geometrics._types": (
         "ChoroplethMapResult",
@@ -172,6 +172,8 @@ __all__ = [
     "build_data_dict",
     "set_palette",
     "get_palette",
+    "set_theme",
+    "get_theme",
     "explain",
     "list_topics",
     "Explainer",
@@ -237,7 +239,7 @@ if TYPE_CHECKING:
     from geometrics._labels import resolve_label, set_labels
     from geometrics._panel import resolve_panel, set_panel
     from geometrics._roles import set_roles
-    from geometrics._theme import get_palette, set_palette
+    from geometrics._theme import get_palette, get_theme, set_palette, set_theme
     from geometrics._types import (
         BetaConvergenceResult,
         ChoroplethMapResult,

@@ -380,6 +380,29 @@ finally:
             """print("Current palette:", gm.get_palette())
 display(gm.explore_distribution_over_time(df, "gdppc").fig)""",
         ),
+        "set_theme": Example(
+            "Draw the same LISA cluster map in both themes. The setting is package-wide; restore the previous theme afterwards, or pass theme= to a single call instead.",
+            INDIA_W,
+            """previous = gm.get_theme()
+try:
+    gm.set_theme("light")
+    light = gm.explore_lisa_cluster_map(df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996, panels="map")
+    display(light.fig)
+finally:
+    gm.set_theme(previous)
+# One call can override the package-wide theme without changing it.
+dark = gm.explore_lisa_cluster_map(
+    df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996, panels="map", theme="dark"
+)
+display(dark.fig)
+print("Package-wide theme is still:", gm.get_theme())""",
+        ),
+        "get_theme": Example(
+            "Check which theme new figures will use before drawing a map. The getter does not change any setting.",
+            BOLIVIA,
+            """print("Current theme:", gm.get_theme())
+display(gm.explore_choropleth_map(df, "gdppc", gdf=gdf, period=2012).fig)""",
+        ),
         "explain": Example(
             "Read the method explainer for beta convergence, then compare it with the interpretation of a provincial example.",
             BOLIVIA,
