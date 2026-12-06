@@ -2,11 +2,11 @@
 # deploys app_explore.py / app_analyze.py / app_learn.py / streamlit_app.py: the released
 # package with the Streamlit + dynamics extras (giddy, for the Markov pages).
 #
-# The pin is the latest release. Community Cloud reinstalls only when this file changes,
-# so an app that stays awake keeps the version it installed last. Bump the pin right
-# after each release reaches PyPI (not before: the rebuild would fail) and all three
-# apps rebuild on it. tests/test_streamlit_app.py checks it never runs ahead of the
-# package version.
+# The pin is the latest release. Community Cloud installs from this file when it builds
+# an app (first deploy, reboot, or waking from sleep); an app that stays awake keeps the
+# version it installed, even after this file changes. So after each release reaches PyPI,
+# bump the pin (not before: the build would fail) and reboot the three apps (Manage app
+# -> Reboot). tests/test_streamlit_app.py checks the pin never runs ahead of the package.
 #
 # Note: this file is only for the hosted Streamlit apps and plain `pip install -r`.
 # Local development uses uv (pyproject.toml + uv.lock), not this file.

@@ -152,9 +152,10 @@ The version lives in THREE files: `pyproject.toml`, `src/geometrics/__init__.py`
 bumping so the lockfile records it too. Keep them in sync.
 
 After the release reaches PyPI, pin `requirements.txt` to it
-(`geometrics[streamlit,dynamics]==X.Y.Z`) and commit to main: Community Cloud reinstalls
-the hosted apps only when that file changes. Never pin a version before it is on PyPI
-(the rebuild fails); a test keeps the pin at or below `__version__`.
+(`geometrics[streamlit,dynamics]==X.Y.Z`), commit to main, and reboot the three hosted
+apps (Manage app -> Reboot, as the owner): Community Cloud installs only when it builds
+an app, and an awake app does not rebuild when the file changes. Never pin a version
+before it is on PyPI (the build fails); a test keeps the pin at or below `__version__`.
 
 ## Case-study data
 
