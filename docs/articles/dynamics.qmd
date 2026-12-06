@@ -3,6 +3,16 @@ title: "Distribution dynamics: Markov and spatial Markov"
 subtitle: "Following the whole cross-sectional distribution — and asking whether geography conditions mobility"
 ---
 
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">✨ <strong>Run this article as a notebook</strong> — no install needed.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/dynamics.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-analyze.streamlit.app/" target="_blank" rel="noopener">🧮 Analyze app</a>
+  </div>
+</div>
+```
+
 A convergence regression compresses regional growth into one slope. Quah's critique
 is that the slope can mislead: β-convergence is perfectly compatible with a widening
 or *polarizing* distribution — poor regions can grow faster on average while the
@@ -17,6 +27,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_india()
 df = gm.set_labels(df, df_dict, set_panel=True)
@@ -29,7 +40,7 @@ pos = gm.set_labels(
 gdf_pos = gdf[~gdf["statedist"].isin(bad)].copy()
 w_pos = gm.make_weights(gdf_pos, method="knn", k=6, crs=None)
 
-print(gm.explain("distribution_dynamics").to_markdown()[:600], "...")
+display(Markdown(gm.explain("distribution_dynamics").to_markdown()))
 ```
 
 ::: {.callout-note}
@@ -108,7 +119,7 @@ print(
 ```
 
 ```{python}
-print(mk.interpret())
+display(Markdown(mk.interpret()))
 ```
 
 The diagonal dominates: a district's position in the luminosity distribution is
@@ -135,7 +146,7 @@ smk.gt
 ```
 
 ```{python}
-print(smk.interpret())
+display(Markdown(smk.interpret()))
 ```
 
 Both homogeneity tests reject decisively (LR = 73.6, Q = 73.5, p < 0.001):

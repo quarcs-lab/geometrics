@@ -8,8 +8,8 @@ aliases:
 <div class="try-banner">
   <p class="try-banner__title">✨ <strong>Try this page interactively</strong> — no install needed.</p>
   <div class="try-banner__actions">
-    <a class="xpd-btn xpd-btn--app" href="https://geometrics-explore.streamlit.app/" target="_blank" rel="noopener">🚀 Launch the Explore app</a>
-    <a class="xpd-btn xpd-btn--colab" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/explore.ipynb" target="_blank" rel="noopener">▶ Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-explore.streamlit.app/" target="_blank" rel="noopener">🚀 Launch the Explore app</a>
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/explore.ipynb" target="_blank" rel="noopener">Open in Colab</a>
   </div>
 </div>
 ```
@@ -47,6 +47,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_india()
 df = gm.set_labels(df, df_dict, set_panel=True)  # labels + entity/time + roles, once
@@ -100,7 +101,7 @@ moran.fig
 ```
 
 ```{python}
-print(moran.interpret())
+display(Markdown(moran.interpret()))
 ```
 
 ## Stage 4 — Where exactly? (LISA)
@@ -110,12 +111,13 @@ each district is classified as a High-High hot spot, Low-Low cold spot, or a
 spatial outlier (High-Low / Low-High), masked at 5% significance:
 
 ```{python}
+#| classes: gm-wide
 lisa = gm.explore_lisa_cluster_map(df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996)
 lisa.fig
 ```
 
 ```{python}
-print(lisa.interpret())
+display(Markdown(lisa.interpret()))
 ```
 
 ## Stage 5 — The whole distribution, year by year
@@ -156,7 +158,7 @@ mot.fig
 ```
 
 ```{python}
-print(mot.interpret())
+display(Markdown(mot.interpret()))
 ```
 
 ## Where next

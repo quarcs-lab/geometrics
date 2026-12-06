@@ -8,7 +8,8 @@ and drift-checked in CI, so regenerate it whenever the public API changes::
     uv run python tools/build_llms_txt.py
 
 ``llms-full.txt`` concatenates the docs sources (qmd prose + code) plus every public
-signature and docstring; it is emitted into ``docs/_site`` at docs-build time only
+signature, docstring and runnable example (the recipes in ``tools/reference_examples.py``,
+which the reference pages execute); it is emitted into ``docs/_site`` at docs-build time only
 (pass ``--full`` after the site exists). ``--canonical-only`` (CI drift check) writes
 just ``docs/llms.txt``.
 """
@@ -101,7 +102,15 @@ def build_canonical() -> str:
         "shapefile / GeoJSON / GeoPackage via read_gdf), df (long-form panel declared",
         "with set_panel / set_labels), df_dict (6-column data dictionary: var_name,",
         "var_def, label, type, role, can_be_na). Every public function returns a frozen",
-        "result dataclass with .df, .fig and/or .gt, .interpret() and .explain().",
+        "result dataclass with .df, .fig and/or .gt, .interpret() and .explain(); in a",
+        "notebook a bare result displays its figure, then its plain-language reading.",
+        "",
+        "Conventions: DataFrame first, focal variable(s) next, everything else",
+        "keyword-only; gdf= and w= are explicit keywords. Spatial-model names are",
+        "ols|sar|sem|slx|sdm|sdem|sac. Monte-Carlo functions default to seed=12345.",
+        "Figures follow gm.set_theme('light'|'dark') (light by default); every",
+        "explore_*/analyze_* call also takes theme= for that call only, and every map",
+        "takes tiles='auto' (tiles=None gives a tile-free vector map).",
         "",
         "Install: pip install geometrics  (extras: [dynamics] for Markov via giddy,",
         "[png] for static export, [all]).",
@@ -119,14 +128,32 @@ def build_canonical() -> str:
         "",
         "- [Repository](https://github.com/quarcs-lab/geometrics)",
         f"- [API reference]({BASE}/reference/index.html)",
-        f"- [llms-full.txt]({BASE}/llms-full.txt): full docs text + signatures",
+        f"- [llms-full.txt]({BASE}/llms-full.txt): full docs text, signatures and examples",
         "",
     ]
     return "\n".join(lines)
 
 
+def _recipes() -> dict:
+    """The runnable example of every reference entry (tools/reference_examples.py)."""
+    sys.path.insert(0, str(REPO / "tools"))
+    from reference_examples import EXAMPLES
+
+    return EXAMPLES
+
+
+def _example(recipe) -> str:
+    imports = "import geometrics as gm\nfrom IPython.display import Markdown, display"
+    code = "\n\n".join(
+        part.strip() for part in (imports, recipe.setup, recipe.run) if part.strip()
+    )
+    return f"Example ({recipe.note})\n\n```python\n{code}\n```\n"
+
+
 def build_full() -> str:
     import geometrics as gm
+
+    recipes = _recipes()
 
     parts = [build_canonical(), "\n\n# ===== Docs pages (source) =====\n"]
     for _, slug, _ in PAGES:
@@ -150,6 +177,8 @@ def build_full() -> str:
                 sig = "(...)"
             doc = inspect.getdoc(obj) or ""
             parts.append(f"\n### {name}{sig}\n\n{doc}\n")
+            if name in recipes:
+                parts.append(f"\n{_example(recipes[name])}")
     return "".join(parts)
 
 

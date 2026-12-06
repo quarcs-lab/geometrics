@@ -3,6 +3,16 @@ title: "Spatial panel models: xsmle in Python"
 subtitle: "Fixed-effects SAR, SDM, SEM, SDEM and SAC panels, static or dynamic, checked against Stata's xsmle"
 ---
 
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">✨ <strong>Run this article as a notebook</strong> — no install needed.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/spatial_panel.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-analyze.streamlit.app/" target="_blank" rel="noopener">🧮 Analyze app</a>
+  </div>
+</div>
+```
+
 Cross-sectional spatial models (see [Spatial spillovers](spillovers.qmd)) use one
 period at a time. With a panel, fixed effects can absorb everything about a region
 that does not change over time, and everything about a period that hits all regions
@@ -28,14 +38,18 @@ from pathlib import Path
 import pandas as pd
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 w, df, df_dict = gm.data.load_cigarettes()
 df = gm.set_labels(df, df_dict, set_panel=True)
 
-# xsmle 1.4.5 output, exported by tests/fixtures/xsmle/xsmle_parity.do
+# xsmle 1.4.5 output, exported by tests/fixtures/xsmle/xsmle_parity.do (read from the
+# repository checkout, or from GitHub when this runs elsewhere, e.g. in Colab)
 FIX = Path("../../tests/fixtures/xsmle")
-XS = pd.read_csv(FIX / "estimates.csv")
-XS_SCALARS = pd.read_csv(FIX / "scalars.csv")
+if not FIX.exists():
+    FIX = "https://raw.githubusercontent.com/quarcs-lab/geometrics/main/tests/fixtures/xsmle"
+XS = pd.read_csv(f"{FIX}/estimates.csv")
+XS_SCALARS = pd.read_csv(f"{FIX}/scalars.csv")
 
 
 def vs_xsmle(res, run):
@@ -192,7 +206,7 @@ For the SDM, `wald` holds the tests that the tutorial runs with `test` and `test
 
 ```{python}
 wald = sdm.wald[["test", "statistic", "df", "p"]].copy()
-ref = pd.read_csv(FIX / "wald.csv").set_index("name")
+ref = pd.read_csv(f"{FIX}/wald.csv").set_index("name")
 wald["xsmle"] = [
     ref.loc[f"cig_wald_{k}_both", "chi2"] for k in ("theta0", "rho0", "common")
 ]
@@ -202,7 +216,7 @@ wald.round(4)
 All three restrictions are rejected, so the SDM stays.
 
 ```{python}
-print(sdm.interpret())
+display(Markdown(sdm.interpret()))
 ```
 
 ## Lee-Yu: removing the incidental-parameter bias

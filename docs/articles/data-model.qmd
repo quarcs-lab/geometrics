@@ -3,6 +3,15 @@ title: "The data model (gdf, df, df_dict)"
 subtitle: "One ID-only geometry, one long panel, one data dictionary — declared once, used everywhere"
 ---
 
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">✨ <strong>Run this article as a notebook</strong> — no install needed.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/data_model.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+  </div>
+</div>
+```
+
 Every geometrics analysis takes the same three inputs:
 
 1. **`gdf`** — the entity geometry, carrying **only the entity ID** (plus an optional

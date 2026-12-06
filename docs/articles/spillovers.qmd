@@ -3,6 +3,16 @@ title: "Spatial spillovers: the spreg suite"
 subtitle: "SAR, SEM, SLX, and the spatial Durbin model — diagnosed, estimated, and read through impacts"
 ---
 
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">✨ <strong>Run this article as a notebook</strong> — no install needed.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/spillovers.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-analyze.streamlit.app/" target="_blank" rel="noopener">🧮 Analyze app</a>
+  </div>
+</div>
+```
+
 [Spatial dependence and LISA](spatial-dependence.qmd) established that Indian
 district luminosity clusters in space. This article models that dependence: it
 runs the Lagrange-multiplier specification tests, estimates the spatial Durbin
@@ -16,6 +26,7 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_india()
 df = gm.set_labels(df, df_dict, set_panel=True)
@@ -44,7 +55,7 @@ convergence-with-spillovers literature precisely because it nests the others
 and lets the data separate the channels. The built-in explainer:
 
 ```{python}
-print(gm.explain("spatial_durbin_model").to_markdown()[:700], "...")
+display(Markdown(gm.explain("spatial_durbin_model").to_markdown()))
 ```
 
 All of these are one `model=` switch away in `analyze_spatial_model`
@@ -119,7 +130,7 @@ sdm.impacts.round(4)
 ```
 
 ```{python}
-print(sdm.interpret())
+display(Markdown(sdm.interpret()))
 ```
 
 The convergence reading: dimmer districts grow faster (**direct impact
@@ -184,7 +195,7 @@ robust.fig
 ```
 
 ```{python}
-print(robust.interpret())
+display(Markdown(robust.interpret()))
 ```
 
 The dot-whisker figure is the headline: the total impact keeps its sign in all
@@ -202,7 +213,7 @@ the SDM coefficient table understates or misstates everything the model has to
 say. The explainer:
 
 ```{python}
-print(gm.explain("spatial_impacts").to_markdown()[:800], "...")
+display(Markdown(gm.explain("spatial_impacts").to_markdown()))
 ```
 
 Report **direct** (own-district, feedback included), **indirect** (spillover

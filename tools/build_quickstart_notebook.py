@@ -2,16 +2,20 @@
 """Build the Google Colab notebooks from the docs pages.
 
 The docs pages (the three module pages ``docs/explore.qmd`` / ``docs/analyze.qmd`` /
-``docs/learn.qmd`` and ``docs/articles/india-case-study.qmd``) are the single source of
-truth for the code-along walkthroughs. This script regenerates one notebook per page
-under ``notebooks/`` so the two never drift — each can be opened straight from GitHub
-in Google Colab.
+``docs/learn.qmd``, the articles under ``docs/articles/`` and the home page) are the
+single source of truth for the code-along walkthroughs. This script regenerates one
+notebook per page under ``notebooks/`` so the two never drift — each can be opened
+straight from GitHub in Google Colab (the code boxes of each page link to its notebook).
+``bolivia343_construction.ipynb`` is authored by hand and not generated here.
 
 The conversion is ``quarto convert`` (the canonical ``.qmd`` -> ``.ipynb`` mapping:
 prose -> markdown cells, ``{python}`` blocks -> code cells) followed by light
-post-processing with ``nbformat``: the YAML front-matter is stripped and three cells
-are prepended — a title cell, a GitHub ``pip install`` so the notebook is runnable from
-a cold Colab runtime, and a setup cell that forces Plotly's ``colab`` renderer.
+post-processing with ``nbformat``: the YAML front-matter, site-only raw HTML, Quarto
+cell options (``#|``) and div fences (``:::``) are stripped, links to other pages become
+absolute site URLs, and three cells are prepended — a title cell, a GitHub ``pip
+install`` so the notebook is runnable from a cold Colab runtime, and a setup cell that
+forces Plotly's ``colab`` renderer and the docs' dark theme. The home notebook is built
+from the home page's executed code only.
 
 Run it through uv (quarto must be on PATH)::
 
@@ -22,6 +26,7 @@ or simply ``make notebooks``.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import shutil
 import subprocess
@@ -34,6 +39,7 @@ import nbformat
 from nbformat.v4 import new_code_cell, new_markdown_cell
 
 REPO = Path(__file__).resolve().parents[1]
+SITE = "https://quarcs-lab.github.io/geometrics"
 
 _RESTART_NOTE = (
     "> The first cell installs everything and then **restarts the Colab runtime "
@@ -140,6 +146,74 @@ PAGES = [
     },
 ]
 
+#: Articles with a generated notebook (``bolivia343-construction`` is hand-authored).
+ARTICLES = (
+    ("data-model", "data_model"),
+    ("convergence", "convergence"),
+    ("spatial-dependence", "spatial_dependence"),
+    ("spillovers", "spillovers"),
+    ("spatial-panel", "spatial_panel"),
+    ("inequality", "inequality"),
+    ("dynamics", "dynamics"),
+    ("bolivia-dataset", "bolivia_dataset"),
+)
+
+
+def _front_matter(qmd: Path) -> dict[str, str]:
+    """Read the ``title`` / ``subtitle`` strings of a page's YAML front matter."""
+    match = re.match(r"\s*---\n(.*?)\n---", qmd.read_text(encoding="utf-8"), re.DOTALL)
+    fields = {}
+    for line in (match.group(1) if match else "").splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key in ("title", "subtitle"):
+            fields[key] = value.strip().strip('"')
+    return fields
+
+
+def article_page(page: str, slug: str) -> dict:
+    meta = _front_matter(REPO / "docs" / "articles" / f"{page}.qmd")
+    title = meta.get("title", page)
+    subtitle = meta.get("subtitle", "")
+    lead = f"{subtitle.rstrip('.')}. " if subtitle else ""
+    return {
+        "qmd": f"docs/articles/{page}.qmd",
+        "slug": slug,
+        "title_md": (
+            f"# {title}\n"
+            "\n"
+            "_Notebook version: built {BUILD_STAMP} — re-open this notebook from GitHub "
+            "if yours is older, to get the latest version._\n"
+            "\n"
+            f"{lead}A cloud-runnable version of the [{title}]"
+            f"({SITE}/articles/{page}.html) article of the "
+            "[geometrics](https://github.com/quarcs-lab/geometrics) docs. Run the "
+            "install cell below first, then run the rest top to bottom.\n"
+            "\n"
+            f"{_RESTART_NOTE}"
+        ),
+    }
+
+
+PAGES += [article_page(page, slug) for page, slug in ARTICLES]
+
+HOME = {
+    "qmd": "docs/index.qmd",
+    "slug": "home",
+    "title_md": (
+        "# geometrics — regional growth, convergence and inequality, spatially\n"
+        "\n"
+        "_Notebook version: built {BUILD_STAMP} — re-open this notebook from GitHub "
+        "if yours is older, to get the latest version._\n"
+        "\n"
+        "The code of the [geometrics home page](" + SITE + "/): load the bundled "
+        "India case study, build spatial weights, and map local clusters of night "
+        "lights beside their Moran scatterplot, with a plain-language reading. Run the "
+        "install cell below first, then run the rest top to bottom.\n"
+        "\n"
+        f"{_RESTART_NOTE}"
+    ),
+}
+
 # The [all] extra brings giddy (distribution dynamics) and kaleido (PNG export). The
 # second pip line force-refreshes only the geometrics code to the latest main commit
 # (pip skips a git reinstall when the version string is unchanged, so a warm runtime
@@ -167,12 +241,16 @@ SETUP_CELL = (
     "# Ensure Plotly figures render in Google Colab (a no-op elsewhere).\n"
     "import plotly.io as pio\n"
     "\n"
+    "import geometrics as gm\n"
+    "\n"
     "try:\n"
     "    import google.colab  # noqa: F401  (present only on Colab)\n"
     "\n"
     '    pio.renderers.default = "colab"\n'
     "except ImportError:\n"
-    "    pass"
+    "    pass\n"
+    "\n"
+    'gm.set_theme("dark")  # the docs\' look; "light" (the default) suits white pages'
 )
 
 KERNELSPEC = {"display_name": "Python 3", "language": "python", "name": "python3"}
@@ -189,6 +267,30 @@ def _strip_raw_html(source: str) -> str:
     return re.sub(r"```\{=html\}\n.*?\n```\n?", "", source, flags=re.DOTALL).lstrip(
         "\n"
     )
+
+
+_LINK = re.compile(r"\]\((?!https?://|#|mailto:)([^)\s]+?)\.qmd(#[^)\s]*)?\)")
+
+
+def _absolute_links(source: str, page: str) -> str:
+    """Point ``[text](other.qmd)`` links at the published site."""
+    base = posixpath.dirname(page)
+
+    def absolute(match: re.Match[str]) -> str:
+        target = posixpath.normpath(posixpath.join(base, match.group(1)))
+        return f"]({SITE}/{target}.html{match.group(2) or ''})"
+
+    return _LINK.sub(absolute, source)
+
+
+def _strip_fences(source: str) -> str:
+    """Drop Quarto div fences (``::: {.callout-note}`` / ``:::``), keeping their text."""
+    return re.sub(r"(?m)^:::+.*\n?", "", source)
+
+
+def _strip_cell_options(source: str) -> str:
+    """Drop Quarto cell options (``#| ...`` lines) from a code cell."""
+    return re.sub(r"(?m)^#\|.*\n?", "", source)
 
 
 def convert_with_quarto(qmd: Path, dest: Path) -> None:
@@ -212,10 +314,17 @@ def build_one(page: dict, build_stamp: str) -> Path:
     if cells and cells[0].source.lstrip().startswith("---"):
         cells[0]["cell_type"] = "markdown"
         cells[0]["source"] = _strip_front_matter(cells[0].source)
+    page_path = str(Path(page["qmd"]).relative_to("docs"))
     for cell in cells:
         if cell.cell_type == "markdown":
-            cell["source"] = _strip_raw_html(cell.source)
-    cells = [c for c in cells if c.cell_type != "markdown" or c.source.strip()]
+            cell["source"] = _absolute_links(
+                _strip_fences(_strip_raw_html(cell.source)), page_path
+            )
+        elif cell.cell_type == "code":
+            cell["source"] = _strip_cell_options(cell.source)
+    if page.get("code_only"):
+        cells = [c for c in cells if c.cell_type == "code"]
+    cells = [c for c in cells if c.source.strip()]
 
     rendered_title = page["title_md"].replace("{BUILD_STAMP}", build_stamp)
     title_cell = new_markdown_cell(rendered_title)
@@ -247,6 +356,7 @@ def build() -> None:
     build_stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     for page in PAGES:
         build_one(page, build_stamp)
+    build_one({**HOME, "code_only": True}, build_stamp)
 
 
 if __name__ == "__main__":

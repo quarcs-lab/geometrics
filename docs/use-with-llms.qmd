@@ -109,6 +109,22 @@ Results are immutable — build a new call rather than mutating a result.
   "the effect of".
 - Ground concepts with the built-in explainer registry:
   `gm.list_topics()` → `gm.explain("spatial_autocorrelation")`.
+- In a notebook, a bare result (`lisa` on the last line of a cell) displays its figure
+  followed by its reading; in a script, `print(res.interpret())`.
+
+## Look and naming
+
+- Figures follow `gm.set_theme("light")` (the default) or `gm.set_theme("dark")`;
+  every `explore_*` / `analyze_*` call also takes `theme=` for that call only. Maps
+  take `tiles="auto"` (a light or dark basemap to match); `tiles=None` gives a
+  tile-free vector map for deterministic PNG export.
+- Spatial-model names are `ols`, `sar`, `sem`, `slx`, `sdm`, `sdem` and `sac`. Older
+  spellings (`"lag"`, `"durbin"`, ...; `vce=`, `nsim=`) still work in 0.2.2 with a
+  `GeometricsDeprecationWarning` and will be removed in 0.2.3 — generate the new
+  names.
+- `explore_lisa_cluster_map(..., adjust="fdr")` controls the false-discovery rate
+  across all units; `.fig` shows the map beside its Moran scatterplot (`.fig_map`
+  and `.fig_scatter` hold each panel).
 
 ## One runnable recipe
 

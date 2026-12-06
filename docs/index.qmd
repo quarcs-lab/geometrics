@@ -1,10 +1,23 @@
 ---
+pagetitle: "geometrics — regional growth, convergence and inequality, spatially"
+title-block-style: none
+toc: false
 ---
 
-![geometrics — regional growth, convergence, and inequality, spatially, in Python](images/hero.webp){fig-align="center" fig-alt="geometrics — regional growth, convergence, and inequality, spatially, in Python"}
+::: {.gm-hero}
+![](images/hero.webp){fig-alt="geometrics — regional growth, convergence, and inequality, spatially, in Python"}
+:::
 
-::: {.text-center}
-**Explore, analyze and learn regional growth, convergence and inequality — spatially, in Python.**
+::: {.gm-tagline}
+Explore, analyze and learn regional growth, convergence and inequality — spatially, in Python.
+:::
+
+::: {.hero-cta}
+[Get started &rarr;](explore.qmd){.gm-btn .gm-btn--primary}
+[Open in Colab](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/home.ipynb){.gm-btn .gm-btn--colab data-gm-notebook="home" target="_blank" rel="noopener"}
+[Function reference](reference/index.qmd){.gm-btn .gm-btn--ghost}
+[Try the apps](#try-the-apps){.gm-btn .gm-btn--app}
+[GitHub](https://github.com/quarcs-lab/geometrics){.gm-btn .gm-btn--ghost target="_blank" rel="noopener"}
 :::
 
 **geometrics** turns the standard analyses of the regional convergence literature into
@@ -15,56 +28,75 @@ reading on every result — built on the excellent [PySAL](https://pysal.org) fa
 (libpysal, esda, giddy, inequality, mapclassify, spreg) and
 [mgwr](https://mgwr.readthedocs.io/).
 
-```{=html}
-<div class="hero-cta">
-  <a class="xpd-btn xpd-btn--app" href="explore.qmd">Get started &rarr;</a>
-  <a class="xpd-btn xpd-btn--ghost" href="#try-the-apps">Try the apps</a>
-  <a class="xpd-btn xpd-btn--ghost" href="https://github.com/quarcs-lab/geometrics" target="_blank" rel="noopener">&#11088; Star on GitHub</a>
-</div>
+```bash
+pip install geometrics
 ```
+
+## See it in five lines
+
+Where do India's districts cluster? Load the bundled case study, connect each district
+to its six nearest neighbours, and map local clusters of night lights per person beside
+their Moran scatterplot. One legend shows or hides a cluster type in both panels, and
+the result reads itself out in plain language.
+
+```{python}
+#| warning: false
+#| classes: gm-wide
+import geometrics as gm
+from IPython.display import Markdown, display
+
+gdf, df, dictionary = gm.data.load_india()
+df = gm.set_labels(df, dictionary, set_panel=True)
+w = gm.make_weights(gdf, method="knn", k=6)
+
+lisa = gm.explore_lisa_cluster_map(
+    df, "log_ntl_pc_1996", gdf=gdf, w=w, period=1996, adjust="fdr"
+)
+display(lisa.fig)
+display(Markdown(lisa.interpret()))
+```
+
+## Three modules
 
 ::: {.grid}
 
-::: {.g-col-12 .g-col-md-4 .module-card}
+::: {.g-col-12 .g-col-md-4 .gm-card}
 ### [🗺️ Explore](explore.qmd)
 See the regional map and its structure: classified and animated **choropleths**, the
 weights **connectivity graph**, Moran scatterplots, **LISA cluster maps**, and
 space-time views of the whole distribution.
 
-```{=html}
-<div class="module-card__links">
-  <a href="https://geometrics-explore.streamlit.app/" target="_blank" rel="noopener">🚀 Launch app</a>
-  <a href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/explore.ipynb" target="_blank" rel="noopener">▶ Open in Colab</a>
-</div>
-```
+::: {.gm-card__links}
+[Guide](explore.qmd){.gm-btn .gm-btn--ghost .gm-btn--sm}
+[Colab](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/explore.ipynb){.gm-btn .gm-btn--colab .gm-btn--sm target="_blank" rel="noopener"}
+[App](https://geometrics-explore.streamlit.app/){.gm-btn .gm-btn--app .gm-btn--sm target="_blank" rel="noopener"}
+:::
 :::
 
-::: {.g-col-12 .g-col-md-4 .module-card}
+::: {.g-col-12 .g-col-md-4 .gm-card}
 ### [🧮 Analyze](analyze.qmd)
 Estimate the classics: **β/σ/club convergence**, the spreg suite with **LeSage-Pace
-impacts** and LM diagnostics, **Markov and spatial Markov** dynamics, **Gini/Theil**
-decompositions, and GWR/MGWR local models.
+impacts** and LM diagnostics, **spatial panel models**, **Markov and spatial Markov**
+dynamics, **Gini/Theil** decompositions, and GWR/MGWR local models.
 
-```{=html}
-<div class="module-card__links">
-  <a href="https://geometrics-analyze.streamlit.app/" target="_blank" rel="noopener">🚀 Launch app</a>
-  <a href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/analyze.ipynb" target="_blank" rel="noopener">▶ Open in Colab</a>
-</div>
-```
+::: {.gm-card__links}
+[Guide](analyze.qmd){.gm-btn .gm-btn--ghost .gm-btn--sm}
+[Colab](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/analyze.ipynb){.gm-btn .gm-btn--colab .gm-btn--sm target="_blank" rel="noopener"}
+[App](https://geometrics-analyze.streamlit.app/){.gm-btn .gm-btn--app .gm-btn--sm target="_blank" rel="noopener"}
+:::
 :::
 
-::: {.g-col-12 .g-col-md-4 .module-card}
+::: {.g-col-12 .g-col-md-4 .gm-card}
 ### [📚 Learn](learn.qmd)
-See the ideas behind the methods: **11 runnable concept sandboxes** where you plant
-the truth and watch the estimator recover it, a **30-topic** explainer index, and
+See the ideas behind the methods: **runnable concept sandboxes** where you plant the
+truth and watch the estimator recover it, a concept explainer index, and
 `.interpret()` on every result.
 
-```{=html}
-<div class="module-card__links">
-  <a href="https://geometrics-learn.streamlit.app/" target="_blank" rel="noopener">🚀 Launch app</a>
-  <a href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/learn.ipynb" target="_blank" rel="noopener">▶ Open in Colab</a>
-</div>
-```
+::: {.gm-card__links}
+[Guide](learn.qmd){.gm-btn .gm-btn--ghost .gm-btn--sm}
+[Colab](https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/learn.ipynb){.gm-btn .gm-btn--colab .gm-btn--sm target="_blank" rel="noopener"}
+[App](https://geometrics-learn.streamlit.app/){.gm-btn .gm-btn--app .gm-btn--sm target="_blank" rel="noopener"}
+:::
 :::
 
 :::
@@ -76,13 +108,11 @@ browser on the bundled India and Bolivia case studies: pick a dataset, set the
 spatial weights, and every figure arrives with its plain-language reading. Each is
 the no-code companion to a docs case study.
 
-```{=html}
-<div class="app-row">
-  <a class="xpd-btn xpd-btn--app" href="https://geometrics-explore.streamlit.app/" target="_blank" rel="noopener">🗺️ Explore app</a>
-  <a class="xpd-btn xpd-btn--app" href="https://geometrics-analyze.streamlit.app/" target="_blank" rel="noopener">🧮 Analyze app</a>
-  <a class="xpd-btn xpd-btn--app" href="https://geometrics-learn.streamlit.app/" target="_blank" rel="noopener">📚 Learn app</a>
-</div>
-```
+::: {.app-row}
+[🗺️ Explore app](https://geometrics-explore.streamlit.app/){.gm-btn .gm-btn--app target="_blank" rel="noopener"}
+[🧮 Analyze app](https://geometrics-analyze.streamlit.app/){.gm-btn .gm-btn--app target="_blank" rel="noopener"}
+[📚 Learn app](https://geometrics-learn.streamlit.app/){.gm-btn .gm-btn--app target="_blank" rel="noopener"}
+:::
 
 ## What's inside
 
@@ -92,9 +122,10 @@ heatmap views of how the whole regional distribution moves through time.
 
 **Analyze** estimates what Explore described — β-convergence with or without spatial
 spillovers (OLS / SAR / SEM / SLX / SDM, read through the LeSage-Pace impact
-decomposition), σ-convergence, Phillips-Sul clubs, spatially conditioned Markov
-chains, inequality trends with the spatial Gini, exact Theil between/within splits,
-and geographically weighted regression.
+decomposition), σ-convergence, Phillips-Sul clubs, fixed-effects spatial panels
+checked against Stata's xsmle, spatially conditioned Markov chains, inequality trends
+with the spatial Gini, exact Theil between/within splits, and geographically weighted
+regression.
 
 **Learn** teaches — every result interprets itself in plain, association-only
 language and can explain the concept behind it, while the `learn_*` sandboxes
@@ -110,7 +141,8 @@ simulate from a known truth so the methods stop being black boxes.
 
 Declared once with `set_labels(df, df_dict, set_panel=True)`, used everywhere. Every
 function returns a frozen result object: `.df` (tidy frame), `.fig` (Plotly), `.gt`
-(Great Tables), named scalars, `.interpret()`, `.explain()`.
+(Great Tables), named scalars, `.interpret()`, `.explain()`. In a notebook a result
+shows itself: its figure, then its plain-language reading.
 
 ### Bundled case studies
 
@@ -121,6 +153,21 @@ function returns a frozen result object: `.df` (tidy frame), `.fig` (Plotly), `.
   ([Rossi-Hansberg & Zhang / PWT 11.0](articles/bolivia-dataset.qmd)):
   `gm.data.load_bolivia()` (112 provinces), `load_bolivia_departments()` (9),
   `load_bolivia_grid()` (1,603 cells)
+
+## Learn as you go
+
+Plant a truth and watch it come back: simulate a map with spatial dependence
+ρ = 0.8, and see how Moran's I recovers it.
+
+```{python}
+#| warning: false
+sandbox = gm.learn_spatial_autocorrelation(rho=0.8)
+display(sandbox.fig)
+display(Markdown(sandbox.interpret()))
+```
+
+Every method also explains itself: `gm.explain("spatial_autocorrelation")` gives the
+concept, when to use it, and what to watch out for.
 
 ## Installation
 
@@ -134,27 +181,9 @@ pip install "geometrics[all]"          # everything, incl. PNG export
 Requires Python 3.11+. Bleeding edge:
 `pip install "git+https://github.com/quarcs-lab/geometrics.git"`.
 
-## At a glance
-
-```python
-import geometrics as gm
-
-gdf, df, df_dict = gm.data.load_india()          # the bundled Indian case study
-df = gm.set_labels(df, df_dict, set_panel=True)  # declare everything once
-
-w = gm.make_weights(gdf, method="knn", k=6)
-gm.explore_lisa_cluster_map(df, "ntl_total", gdf=gdf, w=w, period=2010).fig
-
-res = gm.analyze_beta_convergence(df, "ntl_total", model="sdm", gdf=gdf, w=w)
-print(res.interpret())
-```
-
-Learn as you go — plant a truth and watch it come back:
-
-```python
-gm.learn_spatial_autocorrelation(rho=0.8).fig
-print(gm.explain("spatial_autocorrelation"))
-```
+Figures follow the package theme: `gm.set_theme("dark")` gives the navy look of this
+site, `gm.set_theme("light")` (the default) suits white pages, and any `explore_*` /
+`analyze_*` call takes `theme=` for that call only.
 
 ## Built on
 

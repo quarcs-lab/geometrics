@@ -6,8 +6,8 @@ title: "Analyze convergence and inequality"
 <div class="try-banner">
   <p class="try-banner__title">✨ <strong>Try this page interactively</strong> — no install needed.</p>
   <div class="try-banner__actions">
-    <a class="xpd-btn xpd-btn--app" href="https://geometrics-analyze.streamlit.app/" target="_blank" rel="noopener">🚀 Launch the Analyze app</a>
-    <a class="xpd-btn xpd-btn--colab" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/analyze.ipynb" target="_blank" rel="noopener">▶ Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-analyze.streamlit.app/" target="_blank" rel="noopener">🚀 Launch the Analyze app</a>
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/analyze.ipynb" target="_blank" rel="noopener">Open in Colab</a>
   </div>
 </div>
 ```
@@ -43,6 +43,7 @@ warnings.filterwarnings("ignore")
 import numpy as np
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_bolivia()        # 112 provinces x 2012-2022
 df = gm.set_labels(df, df_dict, set_panel=True)  # labels + (gid, year), once
@@ -79,7 +80,7 @@ ols.fig
 ```
 
 ```{python}
-print(ols.interpret())
+display(Markdown(ols.interpret()))
 ```
 
 ## Stage 3 — β with spillovers (the spatial Durbin model)
@@ -99,7 +100,7 @@ print(
 ```
 
 ```{python}
-print(sdm.interpret())
+display(Markdown(sdm.interpret()))
 ```
 
 ## Stage 4 — Which spatial model do the data ask for?
@@ -159,7 +160,7 @@ robust.fig
 ```
 
 ```{python}
-print(robust.interpret())
+display(Markdown(robust.interpret()))
 ```
 
 ## Stage 6 — Is the gap narrowing? (σ-convergence)
@@ -173,7 +174,7 @@ sigma.fig
 ```
 
 ```{python}
-print(sigma.interpret())
+display(Markdown(sigma.interpret()))
 ```
 
 ::: {.callout-tip}
@@ -189,7 +190,7 @@ steady states. The Phillips-Sul log(t) test and clustering find them from the da
 
 ```{python}
 clubs = gm.analyze_convergence_clubs(df, "ln_gdppc", gdf=gdf)
-print(clubs.interpret())
+display(Markdown(clubs.interpret()))
 ```
 
 ```{python}
@@ -213,7 +214,7 @@ on the subset automatically):
 ```{python}
 gdf_obs = gdf[gdf["gid"].isin(df["gid"])]
 spm = gm.analyze_spatial_markov(df, "gdppc", gdf=gdf_obs, k=4, m=4)
-print(spm.interpret())
+display(Markdown(spm.interpret()))
 ```
 
 ## Stage 9 — Inequality: trend and decomposition
@@ -227,7 +228,7 @@ ineq.fig
 ```
 
 ```{python}
-print(ineq.interpret())
+display(Markdown(ineq.interpret()))
 ```
 
 How much of provincial inequality is *between departments* rather than within them?
@@ -239,7 +240,7 @@ theil.fig
 ```
 
 ```{python}
-print(theil.interpret())
+display(Markdown(theil.interpret()))
 ```
 
 ## Stage 10 — Local heterogeneity (GWR, briefly)

@@ -3,6 +3,16 @@ title: "Beta and sigma convergence (and clubs)"
 subtitle: "Do laggards catch up, is the gap narrowing, and does everyone converge to the same place?"
 ---
 
+```{=html}
+<div class="try-banner">
+  <p class="try-banner__title">✨ <strong>Run this article as a notebook</strong> — no install needed.</p>
+  <div class="try-banner__actions">
+    <a class="gm-btn gm-btn--colab gm-btn--sm" data-gm-notebook="page" href="https://colab.research.google.com/github/quarcs-lab/geometrics/blob/main/notebooks/convergence.ipynb" target="_blank" rel="noopener">Open in Colab</a>
+    <a class="gm-btn gm-btn--app gm-btn--sm" href="https://geometrics-analyze.streamlit.app/" target="_blank" rel="noopener">🧮 Analyze app</a>
+  </div>
+</div>
+```
+
 Three questions, three tools. **β-convergence** asks whether units that start behind
 grow faster (`analyze_beta_convergence`); **σ-convergence** asks whether the
 cross-sectional spread is actually narrowing (`analyze_sigma_convergence`); and when
@@ -22,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 import geometrics as gm
+from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_india()
 df = gm.set_labels(df, df_dict, set_panel=True)
@@ -31,7 +42,7 @@ Every concept in the library ships a built-in explainer. Here is how
 `gm.explain` introduces the β-convergence idea:
 
 ```{python}
-print(gm.explain("beta_convergence").to_markdown()[:960], "...")
+display(Markdown(gm.explain("beta_convergence").to_markdown()))
 ```
 
 ## β-convergence, first ignoring space
@@ -59,7 +70,7 @@ print(
 ```
 
 ```{python}
-print(ols.interpret())
+display(Markdown(ols.interpret()))
 ```
 
 ## Adding controls: conditional convergence
@@ -202,7 +213,7 @@ sigma.fig
 ```
 
 ```{python}
-print(sigma.interpret())
+display(Markdown(sigma.interpret()))
 ```
 
 Both answers agree here: dimmer districts grew faster (β), *and* the distribution
@@ -241,7 +252,7 @@ clubs.fig_map
 ```
 
 ```{python}
-print(clubs.interpret())
+display(Markdown(clubs.interpret()))
 ```
 
 ## Where next
