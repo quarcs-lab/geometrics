@@ -40,6 +40,8 @@ jobs:
         run: uv sync --locked --all-extras --group dev --group docs
       - name: Build API reference
         run: make reference UV_RUN="uv run --no-sync"
+      - name: Every executed page has a fresh committed result (docs/_freeze)
+        run: uv run --no-sync python tools/check_docs.py freeze
       - name: Run reference examples and known-answer checks
         timeout-minutes: 18
         env:
@@ -48,13 +50,15 @@ jobs:
           NUMBA_NUM_THREADS: "1"
         run: uv run --no-sync python tools/build_reference_colab.py --check --execute
       - name: Register the docs kernel
-        run: uv run --no-sync python -m ipykernel install --user --name geometrics
-      - name: Render site
+        run: make kernel UV_RUN="uv run --no-sync"
+      - name: Render site (from the committed docs/_freeze; nothing re-executes)
         run: uv run --no-sync quarto render docs
       - name: Build llms.txt
         run: uv run --no-sync python tools/build_llms_txt.py
-      - name: Check rendered Colab buttons
+      - name: Check the rendered reference pages
         run: uv run --no-sync python tools/build_reference_colab.py --check --check-rendered
+      - name: Check the rendered site (dark figures, no local paths)
+        run: uv run --no-sync python tools/check_docs.py rendered
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:
@@ -78,6 +82,14 @@ jobs:
       - name: Fail on drift (ignoring the build stamp)
         run: |
           git diff --exit-code -I '_Notebook version: built .*' -- notebooks/
+          untracked=$(git status --porcelain --untracked-files=all -- notebooks/)
+          if [ -n "$untracked" ]; then
+            echo "Generated notebooks are not committed:"; echo "$untracked"; exit 1
+          fi
+      - name: The page background is fresh
+        run: uv run --no-sync python tools/build_background.py --check
+      - name: Every Colab link names a notebook in the repository
+        run: uv run --no-sync python tools/check_docs.py pages
 
   llms-fresh:
     name: llms.txt is fresh

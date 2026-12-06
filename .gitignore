@@ -19,8 +19,12 @@ htmlcov/
 docs/_site/
 docs/.quarto/
 docs/reference/
-!docs/reference/_sidebar.yml
 /.quarto/
+# The docs kernel's IPython directory: only its startup file is source.
+docs/_ipython/*
+!docs/_ipython/profile_default/
+docs/_ipython/profile_default/*
+!docs/_ipython/profile_default/startup/
 
 # Jupyter
 .ipynb_checkpoints/

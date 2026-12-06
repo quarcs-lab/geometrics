@@ -1,0 +1,182 @@
+<script>
+// Code boxes: every code block on the site sits in a window-style box. The top bar carries
+// the window dots, a title and Copy; python boxes also get a bottom bar with Open in Colab,
+// which opens the notebook of the page the box is on. Styles: gm-common.scss (.gm-code).
+//
+//   signature  the function signature of a reference page (```{.python .gm-signature},
+//              added by tools/build_reference_colab.py), or any python box on a reference
+//              page outside its Example section: Copy only
+//   python     a python box: Copy and, where the page has a notebook, Open in Colab
+//   terminal   bash/sh/console boxes, or a first line starting with $, pip, uv, git,
+//              quarto or geometrics-: Copy (a leading "$ " is not copied)
+//
+// The Colab target of a python box, first match wins: an ancestor with .gm-no-colab (none);
+// a data-colab attribute on the box or an ancestor; on a reference page, boxes outside the
+// Example section get none; otherwise the page's own marker, an <a data-gm-notebook> (its
+// top Open in Colab button or its banner). Pages without a marker (the changelog, the LLM
+// guide, the reference index) show Copy only. No URL parsing: it works under any base
+// path, in a local preview and from file://.
+(function () {
+  "use strict";
+
+  var SVG_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  var SVG_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  // Colab's two interlocking arcs, drawn inline (no third-party image request)
+  var SVG_COLAB = '<svg viewBox="0 0 24 24" fill="none" stroke-width="3.2" stroke-linecap="round" aria-hidden="true"><path stroke="#f9ab00" d="M10.5 7.6a5 5 0 1 0 0 8.8"/><path stroke="#e8710a" d="M13.5 7.6a5 5 0 1 1 0 8.8"/></svg>';
+  var TITLES = { signature: "signature", terminal: "terminal" };
+  var TERMINAL_START = /^(\$ |pip |uv |git |quarto |python -m |geometrics-)/;
+
+  function isReferencePage() {
+    return !!document.querySelector("#quarto-document-content .doc-section, .gm-ref-actions");
+  }
+
+  function pageNotebook() {
+    var marker = document.querySelector("a[data-gm-notebook]");
+    return marker ? marker.getAttribute("href") : null;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand("copy") ? resolve() : reject(new Error("copy failed"));
+      } catch (e) {
+        reject(e);
+      }
+      document.body.removeChild(area);
+    });
+  }
+
+  function copyButton(code, kind) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "gm-code__btn";
+    button.setAttribute("aria-label", "Copy to clipboard");
+    var idle = SVG_COPY + '<span aria-live="polite">Copy</span>';
+    button.innerHTML = idle;
+    var timer;
+    button.addEventListener("click", function () {
+      var text = code.innerText.replace(/\n$/, "");
+      if (kind === "terminal") text = text.replace(/^\$ /gm, "");
+      copyText(text).then(function () {
+        button.classList.add("is-copied");
+        button.innerHTML = SVG_CHECK + '<span aria-live="polite">Copied</span>';
+        button.setAttribute("aria-label", "Copied to clipboard");
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          button.classList.remove("is-copied");
+          button.innerHTML = idle;
+          button.setAttribute("aria-label", "Copy to clipboard");
+        }, 2000);
+      });
+    });
+    return button;
+  }
+
+  function colabButton(url) {
+    var link = document.createElement("a");
+    link.className = "gm-code__btn";
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.innerHTML = SVG_COLAB + '<span>Open in Colab<span class="gm-visually-hidden">: ' +
+      "this page's notebook (opens in a new tab)</span></span>";
+    return link;
+  }
+
+  function kindOf(box, reference) {
+    var pre = box.querySelector("pre");
+    var code = box.querySelector("code");
+    if (!code) return null;
+    var classes = [box.className, pre && pre.className, code.className].join(" ");
+    if (/\bgm-signature\b/.test(classes)) return "signature";
+    var python = /\b(python|py)\b/.test(classes);
+    if (python && reference && !box.closest(".doc-section-example")) return "signature";
+    if (python) return "python";
+    if (/\b(bash|sh|shell|console|zsh)\b/.test(classes)) return "terminal";
+    var first = (code.textContent || "").trim().split("\n")[0];
+    if (TERMINAL_START.test(first)) return "terminal";
+    return null;
+  }
+
+  function colabTarget(box, reference, notebook) {
+    if (box.closest(".gm-no-colab")) return null;
+    var explicit = box.closest("[data-colab]");
+    if (explicit) return explicit.getAttribute("data-colab");
+    if (reference && !box.closest(".doc-section-example")) return null;
+    return notebook;
+  }
+
+  function wrap(box, reference, notebook) {
+    var kind = kindOf(box, reference);
+    var code = box.querySelector("code");
+    if (!kind || !code) return;
+    var target = kind === "python" ? colabTarget(box, reference, notebook) : null;
+    var title = TITLES[kind] || (target ? "python · runs in Colab" : "python");
+    var shell = document.createElement("div");
+    shell.className = "gm-code gm-code--" + kind;
+    var top = document.createElement("div");
+    top.className = "gm-code__bar gm-code__bar--top";
+    top.innerHTML = '<div class="gm-code__label"><div class="gm-code__dots" aria-hidden="true">' +
+      '<span></span><span></span><span></span></div><span class="gm-code__title">' + title +
+      "</span></div>";
+    top.appendChild(copyButton(code, kind));
+    box.parentNode.insertBefore(shell, box);
+    shell.appendChild(top);
+    shell.appendChild(box);
+    if (target) {
+      var bottom = document.createElement("div");
+      bottom.className = "gm-code__bar gm-code__bar--bottom";
+      bottom.appendChild(colabButton(target));
+      shell.appendChild(bottom);
+    }
+  }
+
+  function init() {
+    var reference = isReferencePage();
+    var notebook = pageNotebook();
+    var boxes = document.querySelectorAll("#quarto-document-content div.sourceCode");
+    Array.prototype.forEach.call(boxes, function (box) {
+      if (!box.closest(".gm-code")) wrap(box, reference, notebook);
+    });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
+
+// Basemap credits start collapsed to MapLibre's (i) button (it opens them by default);
+// a click still toggles them.
+(function () {
+  function collapse(el) {
+    if (el.dataset.gmCollapsed || !el.classList.contains("maplibregl-compact-show")) return;
+    el.classList.remove("maplibregl-compact-show");
+    el.removeAttribute("open");
+    el.dataset.gmCollapsed = "1";
+  }
+  function scan(node) {
+    if (!(node instanceof Element)) return;
+    if (node.classList.contains("maplibregl-ctrl-attrib")) collapse(node);
+    Array.prototype.forEach.call(node.querySelectorAll(".maplibregl-ctrl-attrib"), collapse);
+  }
+  new MutationObserver(function (mutations) {
+    mutations.forEach(function (m) {
+      if (m.type === "attributes") scan(m.target);
+      else Array.prototype.forEach.call(m.addedNodes, scan);
+    });
+  }).observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+  scan(document.documentElement);
+})();
+</script>

@@ -1,6 +1,7 @@
 # Development tasks for geometrics. Everything runs through uv.
 
-.PHONY: sync test test-network lint format typecheck notebooks reference llms docs build
+.PHONY: sync test test-network lint format typecheck notebooks reference llms kernel \
+	background docs docs-check preview build
 
 UV_RUN ?= uv run
 
@@ -35,8 +36,28 @@ reference:
 	$(UV_RUN) quartodoc build --config docs/_quarto.yml
 	$(UV_RUN) python tools/build_reference_colab.py --check --add-links
 
+# The docs execute in a venv-scoped kernel whose IPython startup file
+# (docs/_ipython/profile_default/startup) calls gm.set_theme("dark") for the site's look.
+kernel:
+	$(UV_RUN) python -m ipykernel install --sys-prefix --name geometrics-docs \
+		--display-name "geometrics (docs)" --env IPYTHONDIR "$(CURDIR)/docs/_ipython"
+
+# The page background (docs/theme-*.scss) is generated; see tools/build_background.py.
+background:
+	$(UV_RUN) python tools/build_background.py
+
+# Re-executes every page whose source changed since its committed docs/_freeze result
+# (a reference page changes with its docstring or recipe); commit docs/_freeze after.
 docs: notebooks
 	$(MAKE) reference
-	uv run python -m ipykernel install --user --name geometrics
-	uv run quarto render docs
-	uv run python tools/build_llms_txt.py
+	$(MAKE) kernel
+	$(UV_RUN) quarto render docs
+	$(UV_RUN) python tools/build_llms_txt.py
+	$(MAKE) docs-check
+
+docs-check:
+	$(UV_RUN) python tools/check_docs.py freeze rendered pages
+	$(UV_RUN) python tools/build_reference_colab.py --check --check-rendered
+
+preview: kernel
+	$(UV_RUN) quarto preview docs
