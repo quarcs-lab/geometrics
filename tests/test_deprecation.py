@@ -1,18 +1,21 @@
 """Deprecated spellings keep working for one release, loudly, then go away.
 
-The helpers in :mod:`geometrics._deprecation` are exercised here directly; the
-renamed public arguments (model names, ``vce``/``nsim``/``vceeffects``, beta's
-``weights=``) have their own tests next to the functions they belong to.
+The helpers in :mod:`geometrics._deprecation` are exercised here directly, on toy
+functions: no public alias is registered since 0.2.3 removed the 0.2.2 renames (model
+names, ``vce``/``nsim``/``vceeffects``, beta's ``weights=``), whose refusal is tested
+next to the functions they belonged to.
 """
 
 from __future__ import annotations
 
 import inspect
 import pickle
+import re
 import subprocess
 import sys
 import textwrap
 import warnings
+from pathlib import Path
 
 import pytest
 
@@ -115,33 +118,43 @@ def test_warning_is_visible_without_any_filter():
     assert f"removed in geometrics {REMOVAL_VERSION}" in proc.stderr
 
 
+_ROOT = Path(__file__).resolve().parents[1]
+_TAG = re.compile(r"# REMOVED IN (\d+(?:\.\d+)+)")
+
+
+def _v(s: str) -> tuple[int, ...]:
+    return tuple(int(p) for p in s.split(".")[:3])
+
+
+def _removal_tags() -> list[tuple[str, str]]:
+    """Every ``# REMOVED IN <version>`` tag in the package and its tests."""
+    tags = []
+    for folder in ("src", "tests"):
+        for path in sorted((_ROOT / folder).rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            for n, line in enumerate(text.splitlines(), 1):
+                match = _TAG.search(line)
+                if match:
+                    tags.append((f"{path.relative_to(_ROOT)}:{n}", match.group(1)))
+    return tags
+
+
 def test_aliases_are_removed_on_schedule():
-    """Fail the release that should have deleted the aliases (grep REMOVED IN)."""
-
-    def _v(s: str) -> tuple[int, ...]:
-        return tuple(int(p) for p in s.split(".")[:3])
-
-    assert _v(gm.__version__) < _v(REMOVAL_VERSION), (
-        f"geometrics {gm.__version__} >= {REMOVAL_VERSION}: delete every alias tagged "
-        f"'# REMOVED IN {REMOVAL_VERSION}' and geometrics._deprecation's users"
-    )
+    """Fail the release that reaches an alias's tag with the alias still there."""
+    due = [
+        f"{where} (REMOVED IN {version})"
+        for where, version in _removal_tags()
+        if _v(version) <= _v(gm.__version__)
+    ]
+    assert not due, f"geometrics {gm.__version__}: delete these aliases: {due}"
 
 
-def test_public_renames_are_registered():
-    """Every deprecated keyword maps onto a real parameter of its function."""
-    import inspect
+def test_tags_name_the_release_the_warnings_announce():
+    stray = [(w, v) for w, v in _removal_tags() if v != REMOVAL_VERSION]
+    assert not stray, f"tags disagree with REMOVAL_VERSION={REMOVAL_VERSION}: {stray}"
 
-    expected = {
-        "analyze_spatial_panel_model": {
-            "vce": "vcov",
-            "nsim": "n_draws",
-            "vceeffects": "impacts_vcov",
-        },
-        "analyze_beta_convergence": {"weights": "w"},
-    }
-    for name, renames in expected.items():
-        fn = getattr(gm, name)
-        assert fn.__deprecated_kwargs__ == renames
-        params = inspect.signature(fn).parameters
-        for old, new in renames.items():
-            assert new in params and old not in params
+
+def test_the_announced_release_is_ahead():
+    """A warning never says an alias goes in a release that has already shipped."""
+    if _removal_tags():
+        assert _v(REMOVAL_VERSION) > _v(gm.__version__)

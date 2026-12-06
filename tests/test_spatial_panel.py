@@ -657,44 +657,21 @@ def test_time_effects_bias_correction_is_equivariant_to_rescaling_w(fe):
 
 
 # ---------------------------------------------------------------------------
-# Deprecated option names (vce/nsim/vceeffects, .vce, options keys) — REMOVED IN 0.2.3
+# Option names (vce/nsim/vceeffects and the .vce field were removed in 0.2.3)
 # ---------------------------------------------------------------------------
 
 
-def test_old_option_names_warn_and_match_the_new_ones(sdm_both, panel_w):
-    from geometrics import GeometricsDeprecationWarning
-
-    frame = sdm_both[0]
-    fresh = _fit(frame, panel_w, vcov="cluster", impacts_vcov="sim", n_draws=50)
-    kw = {"vce": "cluster", "vceeffects": "sim", "nsim": 50}
-    with pytest.warns(GeometricsDeprecationWarning) as rec:
-        legacy = analyze_spatial_panel_model(
-            frame, "y", ["x1", "x2"], w=panel_w, entity="unit", time="year", **kw
-        )
-    messages = " ".join(str(r.message) for r in rec)
-    for old, new in (
-        ("vce", "vcov"),
-        ("nsim", "n_draws"),
-        ("vceeffects", "impacts_vcov"),
-    ):
-        assert f"{old}= is deprecated; use {new}=" in messages
-    assert all(r.filename == __file__ for r in rec)
-    pd.testing.assert_frame_equal(legacy.df, fresh.df)
-    pd.testing.assert_frame_equal(legacy.impacts, fresh.impacts)
-    with pytest.raises(TypeError, match="both nsim="):
-        _fit(frame, panel_w, nsim=10, n_draws=10)
+@pytest.mark.parametrize("old", ["vce", "nsim", "vceeffects"])
+def test_removed_option_names_are_refused(sdm_both, panel_w, old):
+    with pytest.raises(TypeError, match=old):
+        _fit(sdm_both[0], panel_w, **{old: "sim" if old == "vceeffects" else 50})
 
 
-def test_vce_field_and_old_option_keys_still_read(sdm_both, panel_w):
-    from geometrics import GeometricsDeprecationWarning
-
+def test_vcov_type_field_and_option_keys(sdm_both, panel_w):
     res = _fit(sdm_both[0], panel_w, vcov="cluster", impacts_vcov="sim", n_draws=20)
     assert res.vcov_type == "cluster"
     assert res.glance().loc[0, "vcov_type"] == "cluster"
+    assert type(res.options) is dict
     assert res.options["n_draws"] == 20 and res.options["impacts_vcov"] == "sim"
-    with pytest.warns(GeometricsDeprecationWarning, match=r"\.vce is deprecated"):
-        assert res.vce == "cluster"
-    with pytest.warns(GeometricsDeprecationWarning, match=r"options\['nsim'\]"):
-        assert res.options["nsim"] == 20
-    with pytest.warns(GeometricsDeprecationWarning, match=r"options\['vceeffects'\]"):
-        assert res.options["vceeffects"] == "sim"
+    assert "nsim" not in res.options and "vceeffects" not in res.options
+    assert not hasattr(res, "vce")

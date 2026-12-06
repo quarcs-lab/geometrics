@@ -42,7 +42,6 @@ from pandas.api import types as pdt
 from plotly.subplots import make_subplots
 
 from geometrics._common import entity_display_map
-from geometrics._deprecation import renamed_kwargs
 from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._impacts import (
     analytic_slx_impacts,
@@ -586,7 +585,6 @@ def _beta_summary_and_gt(
 
 
 @themed
-@renamed_kwargs(weights="w")  # REMOVED IN 0.2.3
 def analyze_beta_convergence(
     df: pd.DataFrame,
     var: str,
@@ -662,9 +660,7 @@ def analyze_beta_convergence(
         ``libpysal`` weights aligned to the ``gdf`` ids. ``None`` builds the default
         weights (queen contiguity for polygons, 6-nearest-neighbor otherwise) with a
         :class:`~geometrics.GeometricsWarning`. Custom weights should be
-        row-standardized and identified by the same keys as the geometry. The
-        ``weights=`` alias used until 0.2.1 still works with a deprecation warning
-        until 0.2.3.
+        row-standardized and identified by the same keys as the geometry.
     fixed_effects
         Optional categorical column name(s) (e.g. a state id) entered as dummy
         variables (first level dropped), valued at the initial period.

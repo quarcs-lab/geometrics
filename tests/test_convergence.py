@@ -552,29 +552,25 @@ def test_exact_sdm_with_baseline_controls_and_aligned_weighted_graph(grid_gdf, g
             assert bool(impact.loc[name, f"significant_{effect}"]) == (p < 0.05)
 
 
-def test_beta_spatial_alias_rejects_conflicts(sar_growth_panel, grid_gdf, grid_w):
+def test_beta_spatial_alias_rejects_conflicts(sar_growth_panel, grid_gdf):
     import geometrics as gm
 
     call = dict(df=sar_growth_panel, var="y", entity="unit", time="year", gdf=grid_gdf)
     with pytest.raises(ValueError, match="conflicts"):
         gm.analyze_beta_convergence(**call, spatial=True, model="ols")
-    with pytest.raises(TypeError, match="both weights="):
-        gm.analyze_beta_convergence(**call, spatial=True, w=grid_w, weights=grid_w)
 
 
-def test_beta_weights_alias_warns_and_matches_w(sar_growth_panel, grid_gdf, grid_w):
+def test_beta_takes_w_and_no_longer_weights(sar_growth_panel, grid_gdf, grid_w):
+    """The ``weights=`` alias of ``w=`` was removed in 0.2.3."""
     import geometrics as gm
 
-    call = dict(
-        df=sar_growth_panel,
-        var="y",
-        entity="unit",
-        time="year",
-        gdf=grid_gdf,
-        spatial=True,
-        n_draws=200,
-    )
-    fresh = gm.analyze_beta_convergence(**call, w=grid_w)
-    with pytest.warns(gm.GeometricsDeprecationWarning, match="weights= is deprecated"):
-        legacy = gm.analyze_beta_convergence(**call, weights=grid_w)  # REMOVED IN 0.2.3
-    pd.testing.assert_frame_equal(legacy.tidy(), fresh.tidy())
+    with pytest.raises(TypeError, match="weights"):
+        gm.analyze_beta_convergence(
+            sar_growth_panel,
+            "y",
+            entity="unit",
+            time="year",
+            gdf=grid_gdf,
+            spatial=True,
+            weights=grid_w,
+        )

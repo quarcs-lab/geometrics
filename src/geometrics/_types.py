@@ -611,7 +611,7 @@ class SpatialDiagnosticsResult(Interpretable):
     ``df`` holds one row per test (Moran's I on residuals, LM lag, LM error, robust LM
     lag, robust LM error, LM SARMA) with ``statistic``, ``df`` and ``p``.
     ``recommendation`` applies the Anselin-Florax decision rule (``"ols"``, ``"sar"``
-    or ``"sem"``; until 0.2.1 ``"lag"`` / ``"error"``) and ``reasoning`` spells out
+    or ``"sem"``) and ``reasoning`` spells out
     why, pointing to the spatial Durbin model when both robust tests reject.
     """
 
@@ -735,16 +735,6 @@ class SpatialPanelModelResult(Interpretable):
     converged: bool = True
     options: dict[str, Any] | None = None
     notes: tuple[str, ...] = ()
-
-    @property
-    def vce(self) -> str:  # REMOVED IN 0.2.3
-        """Deprecated alias of :attr:`vcov_type` (the ``vcov=`` option used)."""
-        from geometrics._deprecation import warn_deprecated
-
-        warn_deprecated(
-            "SpatialPanelModelResult.vce is deprecated; use .vcov_type instead."
-        )
-        return self.vcov_type
 
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of the spatial parameters and impacts."""
