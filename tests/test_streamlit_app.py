@@ -433,6 +433,32 @@ def test_page_convergence_leaves_out_units_that_are_ever_nonpositive(monkeypatch
     assert not at.error
 
 
+def _toy_named_with_a_zero():
+    import geometrics as gm
+
+    gdf, df, df_dict = _toy_with_a_zero()
+    df["place"] = "Place " + df["unit"]
+    df_dict = gm.build_data_dict(df, entity="unit", time="year")
+    df_dict.loc[df_dict["var_name"] == "gdppc", "role"] = "outcome"
+    df_dict.loc[df_dict["var_name"] == "place", ["type", "role"]] = [
+        "factor",
+        "entity_name",
+    ]
+    return gdf, df, df_dict
+
+
+def test_left_out_units_are_named_by_the_entity_name_column(monkeypatch):
+    named = "Toy — one zero, named (test)"
+    monkeypatch.setitem(
+        _data.DATASETS, named, {"loader": _toy_named_with_a_zero, "note": ""}
+    )
+    at = _page_app("a.page_convergence", dataset=named).run()
+    assert not at.exception
+    captions = " ".join(c.value for c in at.caption)
+    first = _toy_loader()[1]["unit"].iloc[0]
+    assert f"Left out: Place {first}," in captions
+
+
 def test_page_inequality_leaves_out_units_that_are_ever_nonpositive(monkeypatch):
     zero = "Toy — one zero (test)"
     monkeypatch.setitem(_data.DATASETS, zero, {"loader": _toy_with_a_zero, "note": ""})

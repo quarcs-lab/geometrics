@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Literal, cast
 
 import streamlit as st
 
+from geometrics._common import _is_blank_name
+from geometrics._panel import resolve_entity_name
 from geometrics.streamlit_app._common import compute, show_result
 from geometrics.streamlit_app._data import (
     Active,
@@ -98,11 +100,24 @@ def _pick_level_var(active: Active, *, key: str, help: str = _OVER_TIME_HELP) ->
     )
 
 
+def _unit_names(df: pd.DataFrame, entity: str, units: list[object]) -> list[str]:
+    """Name ``units`` by the dictionary's entity-name column, else by their ids."""
+    column = resolve_entity_name(df)
+    if column is None or column == entity:
+        return [str(unit) for unit in units]
+    names = df.drop_duplicates(entity).set_index(entity)[column]
+    out = []
+    for unit in units:
+        name = names.get(unit)
+        out.append(str(unit) if _is_blank_name(name) else str(name))
+    return out
+
+
 def _positive_units_only(active: Active, var: str, *, why: str) -> pd.DataFrame:
     """Leave out the units whose ``var`` is ever zero or negative, saying so."""
     dropped = nonpositive_units(active.df, var, active.entity)
     if dropped:
-        names = ", ".join(map(str, dropped[:3]))
+        names = ", ".join(_unit_names(active.df, active.entity, dropped[:3]))
         n_units = active.df[active.entity].nunique()
         who = (
             names
