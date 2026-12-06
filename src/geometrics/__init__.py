@@ -23,7 +23,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
-__version__ = "0.2.3"
+__version__ = "0.2.4"
 
 # Public name -> submodule that defines it. The single source of truth for lazy loading;
 # ``__getattr__`` imports the submodule on first attribute access and caches the result.
@@ -44,6 +44,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "analyze_beta_convergence",
         "analyze_sigma_convergence",
         "growth_cross_section",
+        "compare_beta_convergence",
     ),
     "geometrics.clubs": ("analyze_convergence_clubs",),
     "geometrics.spatial_models": (
@@ -92,6 +93,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "DistributionOverTimeResult",
         "SpacetimeHeatmapResult",
         "BetaConvergenceResult",
+        "BetaComparisonResult",
         "SigmaConvergenceResult",
         "ConvergenceClubsResult",
         "SpatialModelResult",
@@ -164,6 +166,7 @@ __all__ = [
     "read_gdf",
     "make_weights",
     "growth_cross_section",
+    "compare_beta_convergence",
     "set_panel",
     "resolve_panel",
     "set_labels",
@@ -191,6 +194,7 @@ __all__ = [
     "DistributionOverTimeResult",
     "SpacetimeHeatmapResult",
     "BetaConvergenceResult",
+    "BetaComparisonResult",
     "SigmaConvergenceResult",
     "ConvergenceClubsResult",
     "SpatialModelResult",
@@ -241,6 +245,7 @@ if TYPE_CHECKING:
     from geometrics._roles import set_roles
     from geometrics._theme import get_palette, get_theme, set_palette, set_theme
     from geometrics._types import (
+        BetaComparisonResult,
         BetaConvergenceResult,
         ChoroplethMapResult,
         ConnectivityMapResult,
@@ -268,6 +273,7 @@ if TYPE_CHECKING:
     from geometrics.convergence import (
         analyze_beta_convergence,
         analyze_sigma_convergence,
+        compare_beta_convergence,
         growth_cross_section,
     )
     from geometrics.dependence import (

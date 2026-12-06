@@ -129,11 +129,13 @@ quartodoc:
     - title: Convergence
       desc: >-
         β-convergence with OLS or spatial estimators (SAR / SEM / SLX / SDM) and the
-        LeSage-Pace impact decomposition, σ-convergence (dispersion trends), and
-        Phillips-Sul convergence clubs with club maps.
+        LeSage-Pace impact decomposition, side-by-side tables of several
+        specifications, σ-convergence (dispersion trends or a start-vs-end
+        comparison), and Phillips-Sul convergence clubs with club maps.
       contents:
         - analyze_beta_convergence
         - analyze_sigma_convergence
+        - compare_beta_convergence
         - analyze_convergence_clubs
         - growth_cross_section
     - title: Spatial econometric models

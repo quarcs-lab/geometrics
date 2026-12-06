@@ -59,14 +59,17 @@ _OVER_TIME_HELP = (
 )
 
 
-def _level_choices(active: Active) -> tuple[list[str], str]:
+def _level_choices(active: Active, prefer: str | None = None) -> tuple[list[str], str]:
     """Return the variables an over-time page can follow, and the default.
 
     The choices are the numeric variables that change over time within some unit: a
     cross-section, such as a growth rate or a baseline covariate, is flat over time.
-    The default is the level behind a log outcome (``gdppc`` for ``ln_gdppc``), else
-    the outcome itself, else the level with the fewest units that are ever zero or
-    negative (the pages that take logs leave those units out).
+    The default is ``prefer`` when it is a choice, else the level behind a log outcome
+    (``gdppc`` for ``ln_gdppc``), else the outcome itself, else — among the levels
+    observed in every period, when there are any — the one with the fewest units that
+    are ever zero or negative (the pages that take logs leave those units out). A
+    series observed in only some periods (India's per-capita ``ntl_pc``: 1996 and
+    2010) is offered but never the generic default.
     """
     df = active.df
     numeric = list(active.numeric_vars)
@@ -75,6 +78,8 @@ def _level_choices(active: Active) -> tuple[list[str], str]:
     )
     choices = [v for v in numeric if within is not None and (within[v] > 1).any()]
     choices = choices or numeric
+    if prefer is not None and prefer in choices:
+        return choices, prefer
     outcome = active.outcome
     for prefix in _LOG_PREFIXES:
         level = outcome.removeprefix(prefix)
@@ -83,13 +88,20 @@ def _level_choices(active: Active) -> tuple[list[str], str]:
     if outcome in choices:
         return choices, outcome
     levels = [v for v in choices if not v.startswith(_LOG_PREFIXES)] or choices
-    default = min(levels, key=lambda v: len(nonpositive_units(df, v, active.entity)))
+    complete = [v for v in levels if not df[v].isna().any()] or levels
+    default = min(complete, key=lambda v: len(nonpositive_units(df, v, active.entity)))
     return choices, default
 
 
-def _pick_level_var(active: Active, *, key: str, help: str = _OVER_TIME_HELP) -> str:
+def _pick_level_var(
+    active: Active,
+    *,
+    key: str,
+    help: str = _OVER_TIME_HELP,
+    prefer: str | None = None,
+) -> str:
     """Render the variable picker of the over-time pages (see :func:`_level_choices`)."""
-    choices, default = _level_choices(active)
+    choices, default = _level_choices(active, prefer)
     return st.selectbox(
         "Variable",
         choices,

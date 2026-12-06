@@ -17,25 +17,32 @@ Three questions, three tools. **β-convergence** asks whether units that start b
 grow faster (`analyze_beta_convergence`); **σ-convergence** asks whether the
 cross-sectional spread is actually narrowing (`analyze_sigma_convergence`); and when
 neither gives a clean verdict, **convergence clubs** ask whether the panel splits
-into groups that each converge to their own path (`analyze_convergence_clubs`). This
-article runs all three on the bundled India panel — 520 districts observed by
-satellite nighttime lights, 1996-2010 — using the raw panel variable `ntl_total`
-(the paper's per-capita replication lives in
-[the India case study](india-case-study.qmd)).
+into groups that each converge to their own path (`analyze_convergence_clubs`).
+
+This article runs all three on the bundled India panel — 520 districts observed by
+satellite nighttime lights — and reproduces the published results of Mendez,
+Kabiraj & Li (2026), *Regional growth, convergence, and spatial spillovers in India:
+A reproducible view from outer space* ([replication
+repository](https://github.com/quarcs-lab/project2025s-py)): its Fig. 2, its Tables 2
+and 3, and its σ-convergence result. The paper measures luminosity **per person**
+between 1996 and 2010, and `load_india()` carries that series as `ntl_pc`: observed in
+1996 and 2010 only, because district population is not available for the other
+years. The paper's weights are the six nearest neighbors of each district, computed on
+plain longitude/latitude centroids (`crs=None`).
 
 ```{python}
 import warnings
 
 warnings.filterwarnings("ignore")
 
-import numpy as np
-import pandas as pd
-
 import geometrics as gm
 from IPython.display import Markdown, display
 
 gdf, df, df_dict = gm.data.load_india()
 df = gm.set_labels(df, df_dict, set_panel=True)
+w = gm.make_weights(gdf, method="knn", k=6, crs=None)
+
+df.loc[df["statedist"] == df["statedist"].iloc[0], ["district", "year", "ntl_total", "ntl_pc"]]
 ```
 
 Every concept in the library ships a built-in explainer. Here is how
@@ -48,12 +55,15 @@ display(Markdown(gm.explain("beta_convergence").to_markdown()))
 ## β-convergence, first ignoring space
 
 `analyze_beta_convergence` builds the growth cross-section internally: for each
-district, total luminosity in levels at 1996 and 2010, and the annualized log growth
-between them, regressed on the **initial log level**. A negative slope is
-convergence.
+district, lights per person in 1996 and 2010, and the annualized log growth between
+them (T = 14 years), regressed on the **initial log level**. A negative slope is
+convergence. `label=` names chosen points by entity ID or by name; here it marks the
+three outlying districts that the paper's Fig. 2 annotates:
 
 ```{python}
-ols = gm.analyze_beta_convergence(df, "ntl_total")
+ols = gm.analyze_beta_convergence(
+    df, "ntl_pc", label=["Bharuch", "Chamoli", "Rudraprayag"]
+)
 ols.fig
 ```
 
@@ -63,11 +73,14 @@ of an initial gap):
 
 ```{python}
 print(
-    f"beta = {ols.beta_total:.4f} (SE {ols.se_total:.4f}), R2 = {ols.r2:.3f}, "
+    f"beta = {ols.beta_total:.3f} (SE {ols.se_total:.3f}), R2 = {ols.r2:.2f}, "
     f"N = {ols.n_obs}\n"
-    f"speed = {ols.speed:.4f} per year -> half-life = {ols.half_life:.0f} years"
+    f"speed = {ols.speed:.1%} per year -> half-life = {ols.half_life:.0f} years"
 )
 ```
+
+These are the paper's Fig. 2 numbers: a slope of −0.020, a speed of 2.3% a year and a
+half-life of about 30 years.
 
 ```{python}
 display(Markdown(ols.interpret()))
@@ -75,98 +88,103 @@ display(Markdown(ols.interpret()))
 
 ## Adding controls: conditional convergence
 
-Now ask whether places that start with less light grow faster **among districts
-with similar baseline literacy and electricity access**. Pass the column names
-as a list. The controls enter at their starting-period values; this example
-uses them as recorded without taking logs.
+Districts differ in geography, demography and infrastructure, so they need not head
+for the same steady state. Conditional convergence asks whether dimmer districts grow
+faster **among districts with similar characteristics**. The paper's Model 4 adds 16
+geographic and socioeconomic controls — the dictionary's covariates other than the
+initial level — and state fixed effects:
 
 ```{python}
-controls = ["literacy_share", "electricity_share"]
-window = dict(start=1996, end=2010)
-
-conditional = gm.analyze_beta_convergence(df, "ntl_total", controls=controls, **window)
-
-# Compare with the uncontrolled model on the same complete-case districts.
-ids = conditional.df["statedist"]
-panel = df.loc[df["statedist"].isin(ids)].copy()
-geometry = gdf.loc[gdf["statedist"].isin(ids)].copy()
-absolute = gm.analyze_beta_convergence(panel, "ntl_total", **window)
-
-assert set(absolute.df["statedist"]) == set(ids)
-pd.DataFrame(
-    {
-        "OLS specification": ["Without controls", "With baseline controls"],
-        "Initial log level": [absolute.beta_total, conditional.beta_total],
-        "SE": [absolute.se_total, conditional.se_total],
-        "Districts": [absolute.n_obs, conditional.n_obs],
-    }
-).round(4)
+controls = [
+    v for v in df_dict.loc[df_dict["role"] == "covariate", "var_name"]
+    if v != "log_ntl_pc_1996"
+]
+conditional = gm.analyze_beta_convergence(df, "ntl_pc", controls, fixed_effects="state")
+print(
+    f"conditional beta = {conditional.beta_total:.3f} (SE {conditional.se_total:.3f}): "
+    f"speed {conditional.speed:.1%} per year, half-life {conditional.half_life:.0f} years"
+)
+conditional.fig_conditional
 ```
 
-A coefficient change is a change in the conditional association, not evidence that
+The partial-regression scatter holds the controls and fixed effects fixed
+(Frisch-Waugh-Lovell): its slope is the conditional β, −0.025, a speed of 3.0% a
+year. A steeper conditional slope is a change in the association, not evidence that
 the controls caused faster growth.
 
 ## Adding spillovers: the spatial Durbin model
 
-When the outcome and the initial conditions are spatially connected, set
-`spatial=True` to fit the **spatial Durbin model** (SDM). Both models below
-use the same districts, dates and row-standardized six-nearest-neighbor
-weights. The equivalent explicit call is `model="sdm", w=w`.
+Nighttime lights cluster in space, and so does their growth. The **spatial Durbin
+model** (SDM, `model="sdm"`) lets a district's growth respond to its neighbors' growth
+and to their initial conditions. The coefficient on the initial level is then no
+longer the convergence estimate: for each regressor the model combines its own
+coefficient, the coefficient on its spatial lag and the feedback through the
+neighbors' growth. The LeSage-Pace decomposition reports the **direct** effect (the
+average same-district response, feedback included), the **indirect** effect (the
+average spillover to other districts) and their sum, the **total** effect, from which
+the speed and half-life are computed.
+
+The paper estimates four specifications — with and without the controls, with and
+without state fixed effects. Each `analyze_beta_convergence` fit also keeps its OLS
+baseline, and `compare_beta_convergence` stacks the fits into one table, laid out
+like the paper's Tables 2 and 3:
 
 ```{python}
-w = gm.make_weights(geometry, method="knn", k=6, crs=None)
-spatial_args = dict(spatial=True, gdf=geometry, w=w, n_draws=2000, **window)
-
-sdm_absolute = gm.analyze_beta_convergence(panel, "ntl_total", **spatial_args)
-sdm = gm.analyze_beta_convergence(panel, "ntl_total", controls=controls, **spatial_args)
-
-assert set(sdm_absolute.df["statedist"]) == set(sdm.df["statedist"]) == set(ids)
+specs = {
+    "Model 1": (None, None),
+    "Model 2": (None, "state"),
+    "Model 3": (controls, None),
+    "Model 4": (controls, "state"),
+}
+fits = {
+    name: gm.analyze_beta_convergence(
+        df, "ntl_pc", x, model="sdm", gdf=gdf, w=w, fixed_effects=fe
+    )
+    for name, (x, fe) in specs.items()
+}
+table = gm.compare_beta_convergence(fits)
+table.gt
 ```
 
-The coefficient on the initial log level alone is not the direct effect. For
-each regressor, the SDM accounts for its own coefficient, the coefficient on the
-spatially lagged regressor, and feedback through the spatial lag of growth.
-The **direct** effect averages same-district responses, the **indirect** effect
-averages spillovers to other districts, and the **total** is their sum. Compare
-the focal term with and without controls:
+Every cell matches the published tables to three decimals; the standard errors of the
+SDM impacts come from Monte-Carlo draws (10,000 by default, `seed=12345`), so the
+last digit can move with `seed=` or `n_draws=`. The figure draws each effect with
+its 95% interval:
 
 ```{python}
-focal = pd.concat(
-    {
-        "SDM without controls": sdm_absolute.impacts.set_index("term").loc["log_initial"],
-        "SDM with baseline controls": sdm.impacts.set_index("term").loc["log_initial"],
-    },
-    axis=1,
-).T
-focal[["direct", "indirect", "total", "p_direct", "p_indirect", "p_total"]].astype(float).style.format("{:.4g}")
+table.fig
 ```
 
-In this example, the total effect is about −0.017 without controls and −0.019
-with them, and the indirect p-value falls from about 0.04 to about 0.01. That
-illustrates how conditioning changes the fitted association. It is not a test
-that the two estimates differ, and these impact p-values come from Monte-Carlo
-draws: they move a little with `seed=` and `n_draws=`, so a value near 0.05
-should not be read as settling which side of the line it falls on.
+```{python}
+display(Markdown(table.interpret()))
+```
 
-The full table also reports the effects of the controls and includes standard
-errors and 5% significance flags:
+Without controls (Models 1 and 2), accounting for spillovers barely moves the
+estimate: the SDM total is −0.022, against an OLS slope of −0.020 to −0.022. With the controls, the SDM total (−0.037 to
+−0.041) is far steeper than OLS (−0.025): the implied speed roughly doubles, from
+3.0% to 5.2–6.2% a year, and the half-life falls from 23 to 11–13 years. Part of each
+district's catch-up is associated with its neighborhood (the indirect effect), which
+the non-spatial regression cannot represent.
+
+The impacts of every regressor, not only the initial level, are in each fit's
+`impacts` table — here the preferred Model 4, with standard errors and 5%
+significance flags:
 
 ```{python}
-sdm.impacts
+fits["Model 4"].impacts.head()
 ```
 
 P-values are two-sided Wald approximations based on Monte Carlo standard errors
 from the joint coefficient covariance, including spatial feedback. If too many
 draws are unstable near the spatial stability boundary, inference is withheld
-rather than reporting a significance flag. Two thousand draws keep the example
-quick; the default is 10,000. Read the p-values separately for direct and
-indirect effects; a significant direct effect does not establish a spillover.
-Treat the spatial fit as a model-based association, not a causal estimate.
-The convergence speed derived from the total effect is descriptive.
+rather than reporting a significance flag. Read the p-values separately for direct
+and indirect effects; a significant direct effect does not establish a spillover.
+Treat the spatial fit as a model-based association, not a causal estimate. The
+convergence speed derived from the total effect is descriptive.
 
-See the [spatial spillovers article](spillovers.qmd) for related models and how
-to check sensitivity to the weights. The bundled example here uses total
-luminosity; the [India case study](india-case-study.qmd) uses luminosity per capita.
+See the [spatial spillovers article](spillovers.qmd) for the full model family, and
+the [India case study](india-case-study.qmd) for the paper's robustness check across
+seven weights matrices (its Table 4).
 
 ## Mapping who grew: `growth_cross_section`
 
@@ -176,22 +194,52 @@ DataFrame (entity, `initial`, `final`, `growth`) with the panel entity already
 declared, so it feeds straight into `explore_choropleth_map`:
 
 ```{python}
-cs = gm.growth_cross_section(df, "ntl_total")
-cs = gm.set_labels(cs, {"growth": "NTL growth (annualized log), 1996-2010"})
+cs = gm.growth_cross_section(df, "ntl_pc")
+cs = gm.set_labels(cs, {"growth": "Growth of NTL per capita (annualized log), 1996-2010"})
 gm.explore_choropleth_map(cs, "growth", gdf=gdf).fig
 ```
 
 ## σ-convergence: is the gap actually narrowing?
 
 β-convergence is necessary but not sufficient for the distribution to compress —
-new shocks can re-spread it even while laggards catch up. `analyze_sigma_convergence`
-tracks the cross-sectional dispersion of the **log** of the variable per period (the
-standard deviation, the Gini, the coefficient of variation) and tests the trend of
-the log dispersion over time.
+new shocks can re-spread it even while laggards catch up:
 
-Because dispersion is measured on logs, the series must be strictly positive — and
-one district (Lahul and Spiti, Himachal Pradesh) records zero luminosity in some
-years. Pass the full panel and geometrics refuses, telling you exactly why:
+```{python}
+display(Markdown(gm.explain("sigma_convergence").to_markdown()))
+```
+
+`analyze_sigma_convergence` measures the dispersion across districts in each period:
+the **standard deviation of the log** (the convergence literature's σ) and the **Gini
+index** and **coefficient of variation** of the levels. Lights per person are
+observed in two years, so `method="endpoints"` compares them directly — the overlaid
+distributions on the left, every measure at the start and the end on the right:
+
+```{python}
+#| classes: gm-wide
+sigma = gm.analyze_sigma_convergence(df, "ntl_pc", method="endpoints")
+sigma.fig
+```
+
+```{python}
+sigma.gt
+```
+
+The standard deviation of log lights per person falls from 1.09 in 1996 to 0.95 in
+2010, a 13.5% reduction — the paper's σ-convergence result — and the Gini and
+coefficient of variation of the levels fall too.
+
+```{python}
+display(Markdown(sigma.interpret()))
+```
+
+### A trend over six satellite years
+
+With three or more periods, the default `method="trend"` regresses the log of each
+dispersion measure on time. Total luminosity `ntl_total` is observed in all six
+satellite years (1996, 1999, 2000, 2004, 2005, 2010). The standard deviation is taken
+on logs, so the series must be strictly positive — and one district (Lahul and Spiti,
+Himachal Pradesh) records zero luminosity in some years. Pass the full panel and
+geometrics refuses, telling you exactly why:
 
 ```{python}
 try:
@@ -210,16 +258,20 @@ pos = gm.set_labels(
     df[~df["statedist"].isin(bad)].copy(), df_dict, set_panel=True
 )
 
-sigma = gm.analyze_sigma_convergence(pos, "ntl_total")
-sigma.fig
+trend = gm.analyze_sigma_convergence(pos, "ntl_total")
+trend.fig
 ```
 
 ```{python}
-display(Markdown(sigma.interpret()))
+display(Markdown(trend.interpret()))
 ```
 
-Both answers agree here: dimmer districts grew faster (β), *and* the distribution
-narrowed (σ). That is not guaranteed — report both.
+The measures disagree here. The standard deviation of log total luminosity falls
+steadily, about 1% a year, while the Gini and the coefficient of variation of the
+levels barely move. The log compresses the bright end of the distribution: dimmer
+districts gained on the middle, but the gap between the brightest districts and the
+rest did not narrow in levels. This is why the function reports several measures —
+read them together, and report both β and σ.
 
 ## Convergence clubs: one destination, or several?
 
@@ -262,5 +314,6 @@ display(Markdown(clubs.interpret()))
 - [Spatial spillovers](spillovers.qmd) — the full spreg suite behind `model="sdm"`:
   specification diagnostics, impact inference, and robustness to the weights choice
 - [The India case study](india-case-study.qmd) — this toolkit inside the complete
-  replication arc, on the paper's exact per-capita growth variable
+  replication arc: spatial dependence, the paper's Table 4 robustness check across
+  seven weights matrices, local convergence and distribution dynamics
 - [The data model](data-model.qmd) — bring your own `(gdf, df, df_dict)`

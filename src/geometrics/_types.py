@@ -46,6 +46,7 @@ __all__ = [
     "SpacetimeHeatmapResult",
     # ===== ANALYZE =====
     "BetaConvergenceResult",
+    "BetaComparisonResult",
     "SigmaConvergenceResult",
     "ConvergenceClubsResult",
     "SpatialModelResult",
@@ -343,7 +344,10 @@ class BetaConvergenceResult(Interpretable):
     spatial-lag parameter (``nan`` where absent) and ``lam`` the spatial-error parameter.
     ``speed`` and ``half_life`` derive from the **total** effect over horizon ``T``
     (Barro-Sala-i-Martin). ``impacts`` is the per-regressor impact table for spatial
-    models (``None`` for OLS).
+    models (``None`` for OLS). ``controls`` and ``fixed_effects`` record the
+    conditioning set, ``start`` / ``end`` the growth window and ``var_label`` the
+    variable's display label, so fits can be stacked into one table with
+    :func:`geometrics.compare_beta_convergence`.
     """
 
     df: pd.DataFrame
@@ -374,6 +378,10 @@ class BetaConvergenceResult(Interpretable):
     n_draws: int = 0
     w_spec: str | None = None
     notes: tuple[str, ...] = ()
+    fixed_effects: tuple[str, ...] = ()
+    start: float = float("nan")
+    end: float = float("nan")
+    var_label: str = ""
 
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of the convergence slope, spillovers, speed."""
@@ -414,18 +422,75 @@ class BetaConvergenceResult(Interpretable):
 
 
 @dataclass(frozen=True, repr=False)
+class BetaComparisonResult(Interpretable):
+    """Result of :func:`geometrics.compare_beta_convergence`.
+
+    ``summary`` has one row per compared column (``column``, ``spec``, ``model``, the
+    ``direct`` / ``indirect`` / ``total`` effects of the initial log level with their
+    ``se_*``, ``rho``, ``lam``, ``r2``, ``aic``, ``n_obs``, ``speed``, ``half_life``,
+    ``w_spec``, ``var``, ``horizon``, ``start``, ``end``, ``controls``,
+    ``fixed_effects``); ``df`` is its tidy long form (one row per column and effect:
+    ``column``, ``spec``, ``model``, ``effect``, ``estimate``, ``se``, ``pvalue``).
+    ``gt`` is the paper-style table (estimates with stars, standard errors underneath)
+    and ``fig`` the three-facet dot-whisker chart with 95% confidence intervals.
+    ``columns`` lists the column labels in order; ``include_ols`` records whether each
+    spatial fit was paired with its OLS baseline.
+    """
+
+    df: pd.DataFrame
+    summary: pd.DataFrame
+    gt: GT
+    fig: go.Figure
+    columns: tuple[str, ...]
+    include_ols: bool = True
+    notes: tuple[str, ...] = ()
+
+    def interpret(self, *, lang: str = "en") -> str:
+        """Plain-language reading of how the convergence estimate moves across fits."""
+        from geometrics.pedagogy._interpret import interpret_beta_comparison
+
+        return interpret_beta_comparison(self, lang=lang)
+
+    def explain(self, *, lang: str = "en") -> Explainer:
+        """Concept explainer for (spatial) β-convergence."""
+        spatial = bool((self.summary["model"] != "ols").any())
+        return _explain(
+            "spatial_convergence" if spatial else "beta_convergence", lang=lang
+        )
+
+    def tidy(self) -> pd.DataFrame:
+        """Return the tidy effects table (one row per column and effect)."""
+        return self.df
+
+    def glance(self) -> pd.DataFrame:
+        """Return the one-row-per-column summary."""
+        return self.summary
+
+
+@dataclass(frozen=True, repr=False)
 class SigmaConvergenceResult(Interpretable):
     """Result of :func:`geometrics.analyze_sigma_convergence`.
 
     ``df`` is the per-period dispersion table (one row per period: ``time``,
-    ``n_units``, ``mean``, ``std``, ``gini``, ``cv``). ``fig`` is the dual-axis time
-    series with fitted trend overlays; ``gt`` / ``summary`` the trend table (one row per
-    measure: ``measure``, ``slope``, ``se``, ``pvalue``, ``r2``, ``n_periods_used``,
-    ``converging``). ``models`` holds the fitted statsmodels trend model(s).
+    ``n_units``, ``mean`` and ``std`` of the log values, ``gini`` and ``cv`` of the
+    levels). ``method`` records the comparison (``"trend"`` or ``"endpoints"``) and
+    ``start`` / ``end`` the first and last period compared.
 
-    The scalar fields report the OLS trend of each measure's **log dispersion** on time:
-    a **negative** slope is σ-convergence. A measure's scalars are ``nan`` when its
-    trend could not be estimated (see ``notes``).
+    With ``method="trend"``, ``fig`` is the dual-axis time series with fitted trend
+    overlays; ``gt`` / ``summary`` the trend table (one row per measure: ``measure``,
+    ``slope``, ``se``, ``pvalue``, ``r2``, ``n_periods_used``, ``converging``);
+    ``models`` holds the fitted statsmodels trend model(s); and the ``*_slope`` /
+    ``*_se`` / ``*_pvalue`` / ``*_r2`` scalars report the OLS trend of each measure's
+    **log dispersion** on time: a **negative** slope is σ-convergence. A measure's
+    scalars are ``nan`` when its trend could not be estimated (see ``notes``).
+
+    With ``method="endpoints"``, ``fig`` has two panels (overlaid log distributions in
+    the two periods; a start-vs-end dumbbell per measure); ``gt`` / ``summary`` the
+    comparison (``measure``, ``start``, ``end``, ``change``, ``converging``); and the
+    ``*_start`` / ``*_end`` / ``*_change`` scalars give each measure in the two periods
+    and its proportional change ``end / start - 1`` (a **fall** is σ-convergence). The
+    trend scalars are ``nan`` in this mode, and the endpoint scalars ``nan`` in the
+    trend mode.
     """
 
     df: pd.DataFrame
@@ -451,6 +516,18 @@ class SigmaConvergenceResult(Interpretable):
     cv_pvalue: float = float("nan")
     cv_r2: float = float("nan")
     notes: tuple[str, ...] = ()
+    method: str = "trend"
+    start: float = float("nan")
+    end: float = float("nan")
+    std_start: float = float("nan")
+    std_end: float = float("nan")
+    std_change: float = float("nan")
+    gini_start: float = float("nan")
+    gini_end: float = float("nan")
+    gini_change: float = float("nan")
+    cv_start: float = float("nan")
+    cv_end: float = float("nan")
+    cv_change: float = float("nan")
 
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of whether and how fast dispersion narrows."""
@@ -463,7 +540,7 @@ class SigmaConvergenceResult(Interpretable):
         return _explain("sigma_convergence", lang=lang)
 
     def tidy(self) -> pd.DataFrame:
-        """Return the per-measure trend table."""
+        """Return the per-measure trend (or endpoint comparison) table."""
         return self.summary
 
 
@@ -540,7 +617,8 @@ class SpatialModelResult(Interpretable):
     is ``"ml"`` or ``"gm"``. ``rho`` / ``lam`` are the spatial parameters (``nan``
     where absent). ``impacts`` holds the per-regressor LeSage-Pace direct/indirect/total
     table with Monte-Carlo standard errors from ``n_draws`` draws (``None`` where
-    impacts are undefined for the model).
+    impacts are undefined for the model); ``impact_method`` records how lag/Durbin
+    impacts were split (``"exact"`` or ``"legacy"``).
     """
 
     df: pd.DataFrame
@@ -561,6 +639,7 @@ class SpatialModelResult(Interpretable):
     impacts: pd.DataFrame | None = None
     n_draws: int = 0
     notes: tuple[str, ...] = ()
+    impact_method: str = "exact"
 
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of the spatial parameters and impacts."""
@@ -647,7 +726,8 @@ class WeightsRobustnessResult(Interpretable):
     ``df`` holds one row per weights specification (``weights``, ``rho``, ``direct``,
     ``indirect``, ``total`` with their Monte-Carlo standard errors, ``aic``, ``n_obs``)
     for the focal regressor ``focal``. ``fig`` is the three-facet dot-whisker figure
-    with the ``baseline`` specification marked.
+    with the ``baseline`` specification marked. ``impact_method`` records how
+    lag/Durbin impacts were split (``"exact"`` or ``"legacy"``).
     """
 
     df: pd.DataFrame
@@ -657,6 +737,7 @@ class WeightsRobustnessResult(Interpretable):
     focal: str
     model: str
     notes: tuple[str, ...] = ()
+    impact_method: str = "exact"
 
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of how stable the impacts are across weights."""

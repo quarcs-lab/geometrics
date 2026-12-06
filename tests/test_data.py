@@ -6,6 +6,7 @@ from importlib import resources
 from pathlib import Path
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -30,6 +31,7 @@ PANEL_COLUMNS = [
     "ntl_rural",
     "ntl_urban",
     "ntl_total",
+    "ntl_pc",
     "ntl_pc_1996",
     "log_ntl_pc_1996",
     "growth_ntl_pc_9610",
@@ -53,7 +55,7 @@ PANEL_COLUMNS = [
     "log_paved_roads",
 ]
 
-CONTROL_COLUMNS = PANEL_COLUMNS[12:]
+CONTROL_COLUMNS = PANEL_COLUMNS[13:]
 
 STATES_COLUMNS = ["region", "year", "ntl_sum", "pop", "ntl_pc", "log_ntl_pc"]
 
@@ -137,6 +139,28 @@ def test_load_india_offline_values_match_source(fixture_fetch):
             assert (sub[new].to_numpy() == raw[src].to_numpy()).all()
 
 
+def test_load_india_offline_ntl_pc_rebuilds_the_paper_series(fixture_fetch):
+    _, df, _ = load_india()
+    raw = pd.read_stata(FIXTURES / "mini520.dta").sort_values(
+        "statedist", ignore_index=True
+    )
+    level = raw["light96_rcr_cap"].to_numpy(dtype=float)
+    rate = raw["light_growth96_10rcr_cap"].to_numpy(dtype=float)
+    for year in YEARS:
+        sub = df.loc[df["year"] == year].sort_values("statedist", ignore_index=True)
+        values = sub["ntl_pc"].to_numpy(dtype=float)
+        if year == 1996:
+            assert (values == level).all()
+        elif year == 2010:
+            np.testing.assert_allclose(values, level * np.exp(14 * rate), rtol=1e-12)
+            # the annualized log growth between the endpoints is the paper's rate
+            np.testing.assert_allclose(
+                np.log(values / level) / 14, rate, rtol=0, atol=1e-12
+            )
+        else:
+            assert np.isnan(values).all()
+
+
 def test_load_india_offline_controls_constant_within_district(fixture_fetch):
     _, df, _ = load_india()
     static = [*CONTROL_COLUMNS, "ntl_pc_1996", "pop_1996", "pop_2001"]
@@ -150,7 +174,7 @@ def test_load_india_offline_controls_constant_within_district(fixture_fetch):
 
 
 @pytest.mark.parametrize(
-    ("name", "n_rows"), [("india520_dict.csv", 28), ("india32_dict.csv", 6)]
+    ("name", "n_rows"), [("india520_dict.csv", 29), ("india32_dict.csv", 6)]
 )
 def test_bundled_dict_integrity(name, n_rows):
     ref = resources.files("geometrics.data").joinpath(name)

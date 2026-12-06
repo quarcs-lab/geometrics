@@ -30,11 +30,16 @@ PAGES = [
     (
         "Analyze",
         "analyze",
-        "beta/sigma/club convergence, spatial models with impacts, Markov, inequality — Bolivia",
+        "beta/sigma/club convergence (India paper replication), spatial models with "
+        "impacts, Markov, inequality — India and Bolivia",
     ),
     ("Learn", "learn", "the learn_* concept sandboxes and the explainer registry"),
     ("The data model", "articles/data-model", "the (gdf, df, df_dict) contract"),
-    ("Convergence", "articles/convergence", "beta/sigma convergence and clubs"),
+    (
+        "Convergence",
+        "articles/convergence",
+        "beta/sigma convergence and clubs; the India paper's Fig. 2 and Tables 2-3",
+    ),
     ("Spatial dependence", "articles/spatial-dependence", "weights, Moran, LISA"),
     ("Spatial spillovers", "articles/spillovers", "the spreg suite and impacts"),
     (
@@ -44,7 +49,11 @@ PAGES = [
     ),
     ("Regional inequality", "articles/inequality", "Gini/Theil and decompositions"),
     ("Distribution dynamics", "articles/dynamics", "Markov and spatial Markov"),
-    ("The India case study", "articles/india-case-study", "the full replication arc"),
+    (
+        "The India case study",
+        "articles/india-case-study",
+        "the full replication arc, Tables 2-4 and sigma",
+    ),
     (
         "The Bolivia dataset",
         "articles/bolivia-dataset",

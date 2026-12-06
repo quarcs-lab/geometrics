@@ -12,13 +12,15 @@ the standard spatial econometric family on a cross-section aligned to entity geo
 ``"sar"`` (spatial lag), ``"sem"`` (spatial error), ``"slx"`` (spatially lagged
 regressors) and ``"sdm"`` (spatial Durbin), with the LeSage-Pace direct/indirect/total
 impact decomposition of the initial-level term and Monte-Carlo impact inference — the
-workflow of the source paper's Table 1, with exact matrix impacts in the SDM.
+workflow of the source paper's Tables 2-4, with exact matrix impacts in the SDM.
+:func:`compare_beta_convergence` stacks several such fits into one paper-style table.
 
 :func:`analyze_sigma_convergence` takes the complementary **σ-convergence** view: it
-tracks the *cross-sectional dispersion* of the variable's **log** over time — the
-standard deviation, the Gini index and the coefficient of variation — and tests whether
-that dispersion shrinks via an OLS trend of the **log dispersion** on time. A negative
-trend is σ-convergence (the distribution is narrowing).
+tracks the *cross-sectional dispersion* of the variable over time — the standard
+deviation of its log, and the Gini index and coefficient of variation of its levels —
+and tests whether that dispersion shrinks, either via an OLS trend of the **log
+dispersion** on time or, with ``method="endpoints"``, by comparing the first and last
+period. A falling dispersion is σ-convergence (the distribution is narrowing).
 
 Both analyses take the variable in **levels** (e.g. GDP per capita, nighttime lights per
 capita) and handle the logs internally, so the growth rate is the annualized
@@ -31,7 +33,7 @@ import contextlib
 import io
 import math
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -60,7 +62,11 @@ from geometrics._theme import (
     style_gt,
     themed,
 )
-from geometrics._types import BetaConvergenceResult, SigmaConvergenceResult
+from geometrics._types import (
+    BetaComparisonResult,
+    BetaConvergenceResult,
+    SigmaConvergenceResult,
+)
 from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
@@ -76,6 +82,7 @@ __all__ = [
     "growth_cross_section",
     "analyze_beta_convergence",
     "analyze_sigma_convergence",
+    "compare_beta_convergence",
 ]
 
 #: Estimators supported by :func:`analyze_beta_convergence`.
@@ -112,6 +119,72 @@ def _as_list(value: Sequence[str] | str | None) -> list[str]:
     if isinstance(value, str):
         return [value]
     return [str(v) for v in value]
+
+
+def _as_labels(value: object) -> list[str]:
+    """Normalize ``label=`` to a list of strings (``TypeError`` for anything else)."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, Sequence) and all(isinstance(v, str) for v in value):
+        return list(value)
+    if isinstance(value, (pd.Index, pd.Series, np.ndarray)) and all(
+        isinstance(v, str) for v in value
+    ):
+        return [str(v) for v in value]
+    raise TypeError(
+        "analyze_beta_convergence: label must be a string or a sequence of strings "
+        f"(entity ids or names), got {type(value).__name__}"
+    )
+
+
+def _entity_names(df: pd.DataFrame, entity: str) -> dict[str, str]:
+    """Map each entity id (as ``str``) to its plain name from the ``entity_name`` role.
+
+    Falls back to the id itself when no name column is declared.
+    """
+    name_col = resolve_entity_name(df)
+    if name_col is None or name_col == entity or name_col not in df.columns:
+        return {}
+    pairs = df[[entity, name_col]].dropna().drop_duplicates(entity)
+    return {
+        str(uid): str(name)
+        for uid, name in zip(pairs[entity], pairs[name_col], strict=True)
+    }
+
+
+def _label_texts(
+    ids: np.ndarray, names: dict[str, str], labels: list[str], func: str
+) -> tuple[np.ndarray | None, list[str]]:
+    """Return per-unit label texts (``""`` = unlabeled) for ``labels``, plus notes.
+
+    A label matches a unit by its entity id or by its plain name; the text drawn is the
+    name (the id when no name is declared). Labels that match no unit of the estimation
+    sample raise a :class:`~geometrics.GeometricsWarning` (and are recorded as a note).
+    """
+    if not labels:
+        return None, []
+    wanted = set(labels)
+    id_str = [str(u) for u in ids]
+    name_str = [names.get(u, u) for u in id_str]
+    hit = [i in wanted or n in wanted for i, n in zip(id_str, name_str, strict=True)]
+    texts = np.array(
+        [n if h else "" for n, h in zip(name_str, hit, strict=True)], dtype=object
+    )
+    matched = {i for i, h in zip(id_str, hit, strict=True) if h} | {
+        n for n, h in zip(name_str, hit, strict=True) if h
+    }
+    unknown = sorted(wanted - matched)
+    notes: list[str] = []
+    if unknown:
+        msg = (
+            f"{func}: label(s) {unknown} match no unit of the estimation sample "
+            "(by entity id or name) and were not drawn"
+        )
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
+        notes.append(msg)
+    return texts, notes
 
 
 def _speed_of_convergence(beta: float, horizon: float) -> float:
@@ -409,12 +482,23 @@ def _scatter_fig(
     stat_lines: list[str],
     title: str | None,
     subtitle: str | None,
+    label_texts: np.ndarray | None = None,
 ) -> go.Figure:
-    """Growth-vs-initial scatter: OLS fit + 95% band, unit hover, stat box."""
+    """Growth-vs-initial scatter: OLS fit + 95% band, unit hover, stat box.
+
+    ``label_texts`` is an optional array (aligned with ``xv``) of names to write next
+    to each marker (``""`` leaves a unit unlabeled).
+    """
     finite = np.isfinite(xv) & np.isfinite(yv)
-    xv, yv, entities = xv[finite], yv[finite], entities[finite]
+    texts = (
+        np.full(xv.shape, "", dtype=object)
+        if label_texts is None
+        else np.asarray(label_texts, dtype=object)
+    )
+    xv, yv, entities, texts = xv[finite], yv[finite], entities[finite], texts[finite]
     order = np.argsort(xv)
-    xs, ys, ents = xv[order], yv[order], entities[order]
+    xs, ys, ents, texts = xv[order], yv[order], entities[order], texts[order]
+    marks = texts != ""
 
     fig = go.Figure()
     fit: np.ndarray | None = None
@@ -463,6 +547,23 @@ def _scatter_fig(
             showlegend=False,
         )
     )
+    for x_i, y_i, name in zip(xs[marks], ys[marks], texts[marks], strict=True):
+        fig.add_annotation(
+            x=float(x_i),
+            y=float(y_i),
+            text=str(name),
+            showarrow=True,
+            arrowhead=0,
+            arrowwidth=1,
+            arrowcolor=active().muted,
+            ax=0,
+            ay=-22,
+            font={"size": 11},
+            bgcolor=active().annotation_bg,
+            bordercolor=active().annotation_border,
+            borderwidth=1,
+            borderpad=2,
+        )
     # Place the stat box in the emptiest corner, avoiding both the point cloud and the
     # (downward-sloping) fit line, instead of pinning it top-left over the line's origin.
     corner_x = xs if fit is None else np.concatenate([xs, xs])
@@ -603,6 +704,7 @@ def analyze_beta_convergence(
     n_draws: int = 10_000,
     seed: int = 12345,
     min_obs: int = 10,
+    label: str | Sequence[str] | None = None,
     tiles: str | None = "auto",
     theme: str | None = None,
     title: str | None = None,
@@ -673,6 +775,14 @@ def analyze_beta_convergence(
         Seed for the Monte-Carlo draws (reproducible).
     min_obs
         Minimum number of cross-section units required.
+    label
+        Optional unit(s) to name on the scatter (``fig`` and ``fig_conditional``),
+        given as entity ids or entity names (the ``entity_name`` column declared with
+        :func:`geometrics.set_panel` or a data dictionary); a name labels every unit
+        that carries it. Use it to point at outliers, e.g. the districts the source
+        paper's Fig. 2 annotates.
+        Units that are not in the estimation sample are reported with a
+        :class:`~geometrics.GeometricsWarning`.
     tiles
         MapLibre base-map style for ``fig_map``: ``"auto"`` (default) uses the active
         theme's base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any
@@ -704,7 +814,8 @@ def analyze_beta_convergence(
     KeyError
         If ``var``, a control or a fixed-effect column is missing from ``df``.
     TypeError
-        If ``var`` or a control is not numeric.
+        If ``var`` or a control is not numeric, or ``label`` is not a string or a
+        sequence of strings.
     ValueError
         For an unknown ``model`` / ``vcov``, a spatial model without ``gdf``, an
         empty or inverted window, non-positive values of ``var``, too few units, or a
@@ -727,6 +838,7 @@ def analyze_beta_convergence(
     for c in controls:
         if not pdt.is_numeric_dtype(df[c]):
             raise TypeError(f"{func}: control {c!r} needs to be numeric")
+    labels = _as_labels(label)
     if model is None:
         model = "sdm" if spatial else "ols"
     elif spatial and model == "ols":
@@ -947,6 +1059,10 @@ def analyze_beta_convergence(
     ents = (
         est[ent_col].map(lambda u: ent_disp.get(str(u), str(u))).to_numpy(dtype=object)
     )
+    label_texts, label_notes = _label_texts(
+        est[ent_col].to_numpy(dtype=object), _entity_names(df, entity), labels, func
+    )
+    notes.extend(label_notes)
     subtitle = model.upper() if w_spec is None else f"{model.upper()} — W: {w_spec}"
     fig = _scatter_fig(
         log_initial,
@@ -959,6 +1075,7 @@ def analyze_beta_convergence(
         _stat_lines(beta_total, se_total, r2, n_obs, speed, hl),
         title if title is not None else f"β-convergence: {var_label}",
         subtitle,
+        label_texts,
     )
 
     fig_conditional: go.Figure | None = None
@@ -975,6 +1092,7 @@ def analyze_beta_convergence(
             _stat_lines(beta_o, se_o, r2_o, n_o, speed_o, hl_o),
             f"Conditional β-convergence (FWL): {var_label}",
             "controls and fixed effects partialled out (OLS baseline)",
+            label_texts,
         )
 
     fig_map: go.Figure | None = None
@@ -1030,6 +1148,408 @@ def analyze_beta_convergence(
         impacts=impacts,
         n_draws=n_draws if model in ("sar", "sdm") else 0,
         w_spec=w_spec,
+        notes=tuple(notes),
+        fixed_effects=tuple(fe_cols),
+        start=float(t0),
+        end=float(t1),
+        var_label=var_label,
+    )
+
+
+# ------------------------------------------------------------------------------------
+# Comparing β-convergence fits
+# ------------------------------------------------------------------------------------
+
+#: Effects compared by :func:`compare_beta_convergence`, in table order.
+_COMPARE_EFFECTS = (("direct", "Direct"), ("indirect", "Indirect"), ("total", "Total"))
+
+
+def _comparison_items(
+    results: object, func: str
+) -> list[tuple[str, BetaConvergenceResult]]:
+    """Normalize ``results`` to ``[(spec_label, result), ...]`` (validated)."""
+    if isinstance(results, BetaConvergenceResult):
+        items: list[tuple[str, object]] = [("(1)", results)]
+    elif isinstance(results, Mapping):
+        items = [(str(k), v) for k, v in results.items()]
+    elif isinstance(results, Sequence) and not isinstance(results, str):
+        items = [(f"({i})", v) for i, v in enumerate(results, start=1)]
+    else:
+        raise TypeError(
+            f"{func}: results must be a mapping or a sequence of "
+            f"BetaConvergenceResult, got {type(results).__name__}"
+        )
+    for spec, res in items:
+        if not isinstance(res, BetaConvergenceResult):
+            raise TypeError(
+                f"{func}: results[{spec!r}] is a {type(res).__name__}, not a "
+                "BetaConvergenceResult (the output of analyze_beta_convergence)"
+            )
+    if not items:
+        raise ValueError(f"{func}: results needs at least one fit to compare")
+    # (re-filtered only so the type checker sees the narrowed element type)
+    return [
+        (spec, res) for spec, res in items if isinstance(res, BetaConvergenceResult)
+    ]
+
+
+def _comparison_row(
+    column: str, spec: str, res: BetaConvergenceResult, *, ols_baseline: bool
+) -> dict[str, Any]:
+    """One column of the comparison: the fit's effects and scalars (or its OLS baseline)."""
+    nan = float("nan")
+    meta = {
+        "var": res.var,
+        "horizon": float(res.horizon),
+        "start": float(res.start),
+        "end": float(res.end),
+        "controls": ", ".join(res.controls),
+        "fixed_effects": ", ".join(res.fixed_effects),
+    }
+    if ols_baseline:
+        ols = res.summary.set_index("metric")["ols"]
+        return {
+            "column": column,
+            "spec": spec,
+            "model": "ols",
+            "direct": float(ols["direct"]),
+            "se_direct": float(ols["se_direct"]),
+            "indirect": nan,
+            "se_indirect": nan,
+            "total": float(ols["total"]),
+            "se_total": float(ols["se_total"]),
+            "rho": nan,
+            "lam": nan,
+            "r2": float(ols["r2"]),
+            "aic": float(ols["aic"]),
+            "n_obs": int(ols["n_obs"]),
+            "speed": float(ols["speed"]),
+            "half_life": float(ols["half_life"]),
+            "w_spec": None,
+            **meta,
+        }
+    return {
+        "column": column,
+        "spec": spec,
+        "model": res.model,
+        "direct": float(res.beta_direct),
+        "se_direct": float(res.se_direct),
+        "indirect": float(res.beta_indirect),
+        "se_indirect": float(res.se_indirect),
+        "total": float(res.beta_total),
+        "se_total": float(res.se_total),
+        "rho": float(res.rho),
+        "lam": float(res.lam),
+        "r2": float(res.r2),
+        "aic": float(res.aic),
+        "n_obs": int(res.n_obs),
+        "speed": float(res.speed),
+        "half_life": float(res.half_life),
+        "w_spec": res.w_spec,
+        **meta,
+    }
+
+
+def _z_p(est: float, se: float) -> float:
+    """Two-sided normal p-value of ``est / se`` (``nan`` without a usable SE)."""
+    if not (math.isfinite(est) and math.isfinite(se)) or se <= 0.0:
+        return float("nan")
+    return math.erfc(abs(est / se) / math.sqrt(2.0))
+
+
+def _comparison_gt(
+    summary: pd.DataFrame,
+    *,
+    include_ols: bool,
+    digits: int,
+    title: str,
+    subtitle: str,
+) -> Any:
+    """Render the paper-style comparison table (estimate rows with SEs underneath)."""
+    from great_tables import GT
+
+    def est(value: float, se: float) -> str:
+        if not math.isfinite(value):
+            return "—"
+        return f"{value:.{digits}f}{stars(value, se)}"
+
+    def se_cell(se: float) -> str:
+        return f"({se:.{digits}f})" if math.isfinite(se) else ""
+
+    def pct(value: float) -> str:
+        return f"{value * 100:.1f}%" if math.isfinite(value) else "—"
+
+    def num(value: float, fmt: str) -> str:
+        return format(value, fmt) if math.isfinite(value) else "—"
+
+    ids = [f"c{i}" for i in range(len(summary))]
+    stub: list[str] = []
+    cells: dict[str, list[str]] = {cid: [] for cid in ids}
+
+    def add(label: str, values: list[str]) -> None:
+        stub.append(label)
+        for cid, value in zip(ids, values, strict=True):
+            cells[cid].append(value)
+
+    rows = summary.to_dict("records")
+    blank = ""
+    for key, label in _COMPARE_EFFECTS:
+        add(label, [est(r[key], r[f"se_{key}"]) for r in rows])
+        blank += " "  # distinct stub entries for the SE rows (rendered blank)
+        add(blank, [se_cell(r[f"se_{key}"]) for r in rows])
+    add("Speed (per period)", [pct(r["speed"]) for r in rows])
+    add("Half-life (periods)", [num(r["half_life"], ".0f") for r in rows])
+    if any(math.isfinite(r["rho"]) for r in rows):
+        add("ρ (spatial lag)", [num(r["rho"], ".3f") for r in rows])
+    add("Controls", ["Yes" if r["controls"] else "No" for r in rows])
+    add("Fixed effects", ["Yes" if r["fixed_effects"] else "No" for r in rows])
+    add("AIC", [num(r["aic"], ".0f") for r in rows])
+    add("N", [f"{int(r['n_obs']):,}" for r in rows])
+
+    frame = pd.DataFrame({"row": stub, **cells})
+    gt = style_gt(GT(frame, rowname_col="row"))
+    labels: dict[str, Any] = {  # great_tables types the values as str | BaseText
+        cid: str(r["model"]).upper() if include_ols else str(r["column"])
+        for cid, r in zip(ids, rows, strict=True)
+    }
+    gt = gt.cols_label(cases=labels)
+    if include_ols:
+        for spec in dict.fromkeys(r["spec"] for r in rows):
+            members = [
+                cid for cid, r in zip(ids, rows, strict=True) if r["spec"] == spec
+            ]
+            gt = gt.tab_spanner(label=str(spec), columns=members)
+    specs = sorted({str(r["w_spec"]) for r in rows if r["w_spec"]})
+    w_note = f" W: {specs[0]}." if len(specs) == 1 else ""
+    return gt.tab_header(title=title, subtitle=subtitle).tab_source_note(
+        "Direct / Indirect / Total: LeSage-Pace impacts of the initial log level "
+        "(for OLS the slope itself), standard errors in parentheses (the OLS "
+        "baseline's own; Monte-Carlo for SAR/SDM). Speed λ = -ln(1 + β·T)/T from "
+        "the total; half-life = ln 2 / λ. *** p<0.01, ** p<0.05, * p<0.10 "
+        f"(z-based).{w_note}"
+    )
+
+
+def _comparison_fig(summary: pd.DataFrame, *, title: str, subtitle: str) -> go.Figure:
+    """Three-facet dot-whisker chart of the effects (95% CIs) per column."""
+    fig = make_subplots(
+        rows=1,
+        cols=3,
+        shared_yaxes=True,
+        subplot_titles=[label for _, label in _COMPARE_EFFECTS],
+        horizontal_spacing=0.05,
+    )
+    models = list(dict.fromkeys(summary["model"]))
+    colors = {m: color_for(i) for i, m in enumerate(models)}
+    shown: set[str] = set()  # one legend entry per model, at its first trace
+    for col_idx, (key, label) in enumerate(_COMPARE_EFFECTS, start=1):
+        for m in models:
+            sub = summary[summary["model"] == m]
+            est = sub[key].to_numpy(dtype=float)
+            se = sub[f"se_{key}"].to_numpy(dtype=float)
+            ok = np.isfinite(est)
+            if not ok.any():
+                continue
+            half = np.where(np.isfinite(se), 1.96 * se, 0.0)
+            fig.add_trace(
+                go.Scatter(
+                    x=est[ok],
+                    y=sub["column"].to_numpy(dtype=object)[ok],
+                    mode="markers",
+                    marker={
+                        "color": colors[m],
+                        "size": 10,
+                        "symbol": "circle" if m == "ols" else "diamond",
+                    },
+                    error_x={
+                        "type": "data",
+                        "array": half[ok],
+                        "color": colors[m],
+                        "thickness": 1.5,
+                        "width": 4,
+                    },
+                    customdata=np.column_stack(
+                        [est[ok] - half[ok], est[ok] + half[ok]]
+                    ),
+                    hovertemplate=(
+                        "%{y}<br>"
+                        + label
+                        + ": %{x:.4f}<br>95% CI: [%{customdata[0]:.4f}, "
+                        "%{customdata[1]:.4f}]<extra></extra>"
+                    ),
+                    name=m.upper(),
+                    legendgroup=m,
+                    showlegend=m not in shown,
+                ),
+                row=1,
+                col=col_idx,
+            )
+            shown.add(m)
+        fig.add_vline(
+            x=0.0,
+            line_dash="dot",
+            line_color=active().refline,
+            line_width=1,
+            row=1,
+            col=col_idx,
+        )
+    fig.update_yaxes(
+        categoryorder="array",
+        categoryarray=list(reversed(list(summary["column"]))),
+        row=1,
+        col=1,
+    )
+    apply_default_layout(
+        fig,
+        title=title,
+        subtitle=subtitle,
+        height=max(380, 150 + 30 * len(summary)),
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.14,
+            "xanchor": "center",
+            "x": 0.5,
+        },
+        margin_t=124,
+        margin_b=90,
+    )
+    return fig
+
+
+@themed
+def compare_beta_convergence(
+    results: Mapping[str, BetaConvergenceResult]
+    | Sequence[BetaConvergenceResult]
+    | BetaConvergenceResult,
+    *,
+    include_ols: bool = True,
+    digits: int = 3,
+    theme: str | None = None,
+    title: str | None = None,
+) -> BetaComparisonResult:
+    """Stack several β-convergence fits into one paper-style comparison table.
+
+    Each fit from :func:`analyze_beta_convergence` becomes a column (or, with
+    ``include_ols=True``, an OLS | spatial pair built from the fit's own OLS baseline,
+    which is the layout of the source paper's convergence table): the direct, indirect
+    and total effects of the initial log level with their standard errors and
+    significance stars, the implied speed of convergence and half-life, whether
+    controls and fixed effects entered, the AIC and N. Run each specification (with or
+    without controls, fixed effects, a spatial model or a different weights matrix)
+    and compare them side by side; the figure draws every effect with its 95%
+    confidence interval.
+
+    Parameters
+    ----------
+    results
+        The fits to compare: a mapping of specification label to
+        :class:`~geometrics.BetaConvergenceResult` (labels become column headers), a
+        sequence of results (labelled ``(1)``, ``(2)``, ...), or a single result.
+    include_ols
+        With ``True`` (default) every spatial fit contributes two columns, its OLS
+        baseline and the spatial model, grouped under the specification label (OLS
+        fits contribute one). With ``False`` each fit is one column of its own model.
+    digits
+        Decimal places of the effects and standard errors in ``gt`` (0 to 6).
+    theme
+        ``"light"`` or ``"dark"``: the theme of this call's figure and table.
+        ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
+    title
+        Title of the table and the figure.
+
+    Returns
+    -------
+    BetaComparisonResult
+        ``df``, the tidy effects (one row per column and effect: ``column``, ``spec``,
+        ``model``, ``effect``, ``estimate``, ``se``, ``pvalue``); ``summary``, one row
+        per column with every effect and scalar (``rho``, ``r2``, ``aic``, ``n_obs``,
+        ``speed``, ``half_life``, ``controls``, ``fixed_effects``, ``w_spec``, the
+        window); the paper-style ``gt``; the dot-whisker ``fig``; and ``columns``.
+
+    Raises
+    ------
+    TypeError
+        If ``results`` is not a mapping or sequence of
+        :class:`~geometrics.BetaConvergenceResult`.
+    ValueError
+        If ``results`` is empty or ``digits`` is outside 0-6.
+    """
+    func = "compare_beta_convergence"
+    items = _comparison_items(results, func)
+    if isinstance(digits, bool) or not isinstance(digits, int) or not 0 <= digits <= 6:
+        raise ValueError(
+            f"{func}: digits must be an integer from 0 to 6, got {digits!r}"
+        )
+
+    notes: list[str] = []
+    for attr, what in (("var", "variables"), ("horizon", "growth horizons")):
+        values = {getattr(res, attr) for _, res in items}
+        if len(values) > 1:
+            msg = (
+                f"{func}: the fits have different {what} ({sorted(map(str, values))}); "
+                "their effects and speeds are not directly comparable"
+            )
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
+            notes.append(msg)
+
+    rows: list[dict[str, Any]] = []
+    for spec, res in items:
+        if include_ols and res.model != "ols":
+            rows.append(_comparison_row(f"{spec} · OLS", spec, res, ols_baseline=True))
+            rows.append(
+                _comparison_row(
+                    f"{spec} · {res.model.upper()}", spec, res, ols_baseline=False
+                )
+            )
+        elif include_ols:
+            rows.append(_comparison_row(f"{spec} · OLS", spec, res, ols_baseline=False))
+        else:
+            rows.append(_comparison_row(spec, spec, res, ols_baseline=False))
+    summary = pd.DataFrame(rows)
+
+    tidy = pd.DataFrame(
+        [
+            {
+                "column": r["column"],
+                "spec": r["spec"],
+                "model": r["model"],
+                "effect": key,
+                "estimate": r[key],
+                "se": r[f"se_{key}"],
+                "pvalue": _z_p(r[key], r[f"se_{key}"]),
+            }
+            for r in rows
+            for key, _label in _COMPARE_EFFECTS
+        ]
+    )
+
+    first = items[0][1]
+    heading = title if title is not None else "β-convergence by specification"
+    window = (
+        f"{first.start:g}-{first.end:g}"
+        if math.isfinite(first.start) and math.isfinite(first.end)
+        else f"{first.horizon:g} periods"
+    )
+    subtitle = (
+        f"annualized growth of {first.var_label or first.var} on its initial log "
+        f"level, {window}"
+    )
+    gt = _comparison_gt(
+        summary,
+        include_ols=include_ols,
+        digits=digits,
+        title=heading,
+        subtitle=subtitle,
+    )
+    fig = _comparison_fig(summary, title=heading, subtitle=f"{subtitle} | 95% CIs")
+    return BetaComparisonResult(
+        df=tidy,
+        summary=summary,
+        gt=gt,
+        fig=fig,
+        columns=tuple(summary["column"]),
+        include_ols=include_ols,
         notes=tuple(notes),
     )
 
@@ -1098,21 +1618,30 @@ def _balance_offenders(
     return n_units, n_periods, units_missing, periods_missing
 
 
-def _period_table(work: pd.DataFrame, value_col: str, time: str) -> pd.DataFrame:
-    """One row per period: ``time``, ``n_units``, ``mean``, ``std`` (ddof=1), ``gini``, ``cv``."""
+def _period_table(
+    work: pd.DataFrame, log_col: str, level_col: str, time: str
+) -> pd.DataFrame:
+    """One row per period: ``time``, ``n_units``, ``mean``, ``std``, ``gini``, ``cv``.
+
+    ``mean`` and ``std`` (``ddof=1``, the classic σ) are taken on the **log** values
+    ``log_col``; the Gini index and the coefficient of variation on the **levels**
+    ``level_col`` (both are scale-free inequality measures defined on positive data).
+    """
     rows: list[dict[str, float]] = []
     for t in sorted(work[time].unique()):
-        v = work.loc[work[time] == t, value_col].to_numpy(dtype=float)
-        mean = float(np.mean(v))
-        std = float(np.std(v, ddof=1)) if v.size > 1 else float("nan")
+        sub = work.loc[work[time] == t]
+        logs = sub[log_col].to_numpy(dtype=float)
+        levels = sub[level_col].to_numpy(dtype=float)
+        level_mean = float(np.mean(levels))
+        level_std = float(np.std(levels, ddof=1)) if levels.size > 1 else float("nan")
         rows.append(
             {
                 time: float(t),
-                "n_units": int(v.size),
-                "mean": mean,
-                "std": std,
-                "gini": _gini(v),
-                "cv": std / mean if mean != 0.0 else float("nan"),
+                "n_units": int(logs.size),
+                "mean": float(np.mean(logs)),
+                "std": float(np.std(logs, ddof=1)) if logs.size > 1 else float("nan"),
+                "gini": _gini(levels),
+                "cv": level_std / level_mean if level_mean > 0.0 else float("nan"),
             }
         )
     return pd.DataFrame(rows).sort_values(time).reset_index(drop=True)
@@ -1255,7 +1784,7 @@ def _sigma_fig(
         title_text=f"Std. dev. of log {var_label}", color=std_color, secondary_y=False
     )
     fig.update_yaxes(
-        title_text=f"Gini of log {var_label}", color=gini_color, secondary_y=True
+        title_text=f"Gini of {var_label}", color=gini_color, secondary_y=True
     )
     return fig
 
@@ -1308,14 +1837,276 @@ def _sigma_summary_and_gt(
         .tab_header(
             title=f"σ-convergence: {var_label}",
             subtitle=(
-                f"trend of log dispersion of log {var_label} over {n_periods} "
+                f"trend of the log dispersion of {var_label} over {n_periods} "
                 f"periods, {n_units} units"
             ),
         )
         .tab_source_note(
             "A negative trend in log dispersion is σ-convergence (the cross-sectional "
-            "distribution is narrowing). Trend = OLS slope of ln(dispersion) on time; "
-            "dispersion is measured on the log of the variable."
+            "distribution is narrowing). Trend = OLS slope of ln(dispersion) on time. "
+            "The standard deviation is measured on the log of the variable; the Gini "
+            "index and the coefficient of variation on its levels."
+        )
+    )
+    return summary, gt
+
+
+_SIGMA_METHODS = ("trend", "endpoints")
+
+#: Short row labels of the endpoint dumbbell / table (SD on logs; Gini, CV on levels).
+_ENDPOINT_LABELS = {
+    "std": "SD of log",
+    "gini": "Gini",
+    "cv": "CV",
+}
+
+
+def _endpoint_values(tab: pd.DataFrame) -> dict[str, tuple[float, float, float]]:
+    """Return ``{measure: (start, end, change)}`` from a two-row period table.
+
+    ``change`` is the proportional change ``end / start - 1`` (``nan`` when the start
+    value is not a positive finite number).
+    """
+    out: dict[str, tuple[float, float, float]] = {}
+    for m in _SIGMA_MEASURES:
+        first = float(tab[m].iloc[0])
+        last = float(tab[m].iloc[-1])
+        ok = math.isfinite(first) and math.isfinite(last) and first > 0.0
+        out[m] = (first, last, last / first - 1.0 if ok else float("nan"))
+    return out
+
+
+def _fmt_period(t: float) -> str:
+    """Format a period label (``1996`` rather than ``1996.0``)."""
+    return f"{t:g}"
+
+
+def _sigma_endpoints_fig(
+    work: pd.DataFrame,
+    log_col: str,
+    time: str,
+    t0: float,
+    t1: float,
+    values: dict[str, tuple[float, float, float]],
+    var_label: str,
+    title: str | None,
+) -> go.Figure:
+    """Two-panel endpoint figure: overlaid log distributions and a start/end dumbbell."""
+    p0, p1 = _fmt_period(t0), _fmt_period(t1)
+    fig = make_subplots(
+        rows=1,
+        cols=2,
+        column_widths=[0.58, 0.42],
+        horizontal_spacing=0.12,
+        subplot_titles=[f"Distribution of log {var_label}", "Dispersion, start vs end"],
+    )
+    start_color, end_color = color_for(0), color_for(1)
+    logs0 = work.loc[work[time] == t0, log_col].to_numpy(dtype=float)
+    logs1 = work.loc[work[time] == t1, log_col].to_numpy(dtype=float)
+    both = np.concatenate([logs0, logs1])
+    edges = np.histogram_bin_edges(both, bins="auto")
+    if edges.size > 41:  # keep the bars readable for large cross-sections
+        edges = np.linspace(float(both.min()), float(both.max()), 41)
+    size = float(edges[1] - edges[0]) if edges.size > 1 else 1.0
+    for logs, color, period in ((logs0, start_color, p0), (logs1, end_color, p1)):
+        fig.add_trace(
+            go.Histogram(
+                x=logs,
+                xbins={"start": float(edges[0]), "end": float(edges[-1]), "size": size},
+                histnorm="probability density",
+                marker={"color": color, "line": {"color": active().edge, "width": 0.5}},
+                opacity=0.55,
+                name=period,
+                legendgroup=period,
+                hovertemplate=(
+                    f"{period}<br>log {var_label} = %{{x}}<br>density = %{{y:.3g}}"
+                    "<extra></extra>"
+                ),
+            ),
+            row=1,
+            col=1,
+        )
+
+    # Dumbbell: one row per measure, a segment from the start to the end value.
+    measures = list(_SIGMA_MEASURES)
+    labels = [_ENDPOINT_LABELS[m] for m in measures]
+    for m, label in zip(measures, labels, strict=True):
+        first, last, _change = values[m]
+        if not (math.isfinite(first) and math.isfinite(last)):
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=[first, last],
+                y=[label, label],
+                mode="lines",
+                line={"color": active().neutral, "width": 3},
+                hoverinfo="skip",
+                showlegend=False,
+            ),
+            row=1,
+            col=2,
+        )
+    for idx, (color, period) in enumerate(((start_color, p0), (end_color, p1))):
+        xs = [values[m][idx] for m in measures]
+        fig.add_trace(
+            go.Scatter(
+                x=xs,
+                y=labels,
+                mode="markers",
+                marker={
+                    "color": color,
+                    "size": 12,
+                    "line": {"color": active().edge, "width": 1},
+                },
+                name=period,
+                legendgroup=period,
+                showlegend=False,
+                hovertemplate=f"{period}<br>%{{y}} = %{{x:.4g}}<extra></extra>",
+            ),
+            row=1,
+            col=2,
+        )
+    for m, label in zip(measures, labels, strict=True):
+        first, last, change = values[m]
+        if not math.isfinite(change):
+            continue
+        fig.add_annotation(
+            x=max(first, last),
+            y=label,
+            xref="x2",
+            yref="y2",
+            text=f"{change:+.1%}",
+            showarrow=False,
+            xanchor="left",
+            xshift=10,
+            font={"size": 12},
+        )
+
+    # Stat box in the emptiest corner of the distribution panel.
+    counts0, _ = np.histogram(logs0, bins=edges, density=True)
+    counts1, _ = np.histogram(logs1, bins=edges, density=True)
+    centers = (edges[:-1] + edges[1:]) / 2.0
+    corner = annotation_corner(
+        np.concatenate([centers, centers]), np.concatenate([counts0, counts1])
+    )
+    if corner["yanchor"] == "top":
+        corner["y"] = 0.95  # clear the panel title above the plotting area
+    sd0, sd1, sd_change = values["std"]
+    fig.add_annotation(
+        xref="x domain",
+        yref="y domain",
+        showarrow=False,
+        align="left",
+        bordercolor=active().annotation_border,
+        borderwidth=1,
+        bgcolor=active().annotation_bg,
+        text="<br>".join(
+            [
+                f"SD of log, {p0} = {sd0:.4g}",
+                f"SD of log, {p1} = {sd1:.4g}",
+                f"change = {sd_change:+.1%}" if math.isfinite(sd_change) else "",
+                f"N = {logs0.size:,}",
+            ]
+        ),
+        **corner,
+    )
+    xmax = max(
+        (
+            max(values[m][0], values[m][1])
+            for m in measures
+            if math.isfinite(values[m][0])
+        ),
+        default=1.0,
+    )
+    fig.update_xaxes(title_text=f"log {var_label}", row=1, col=1)
+    fig.update_yaxes(title_text="Density", row=1, col=1)
+    fig.update_xaxes(
+        title_text="Value", range=[0.0, 1.28 * xmax], rangemode="tozero", row=1, col=2
+    )
+    fig.update_yaxes(
+        categoryorder="array", categoryarray=list(reversed(labels)), row=1, col=2
+    )
+    apply_default_layout(
+        fig,
+        title=title,
+        subtitle=(
+            f"σ-convergence between {p0} and {p1}: SD on logs; Gini and CV on levels"
+        ),
+        barmode="overlay",
+        height=480,
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.18,
+            "xanchor": "center",
+            "x": 0.5,
+        },
+        # The subtitle and the two panel titles both sit above the plots.
+        margin_t=124,
+        margin_b=104,
+    )
+    return fig
+
+
+def _sigma_endpoints_summary_and_gt(
+    values: dict[str, tuple[float, float, float]],
+    var_label: str,
+    t0: float,
+    t1: float,
+    n_units: int,
+) -> tuple[pd.DataFrame, Any]:
+    """Build the endpoint comparison ``summary`` frame and its Great-Tables rendering."""
+    from great_tables import GT
+
+    summary = pd.DataFrame(
+        {
+            "measure": list(_SIGMA_MEASURES),
+            "start": [values[m][0] for m in _SIGMA_MEASURES],
+            "end": [values[m][1] for m in _SIGMA_MEASURES],
+            "change": [values[m][2] for m in _SIGMA_MEASURES],
+            "converging": [
+                bool(values[m][2] < 0) if math.isfinite(values[m][2]) else False
+                for m in _SIGMA_MEASURES
+            ],
+        }
+    )
+
+    def fmt(value: float) -> str:
+        return f"{value:.4f}" if math.isfinite(value) else "—"
+
+    p0, p1 = _fmt_period(t0), _fmt_period(t1)
+    disp = pd.DataFrame(
+        {
+            "Measure": [
+                "Standard deviation of log",
+                "Gini index",
+                "Coefficient of variation",
+            ],
+            p0: [fmt(values[m][0]) for m in _SIGMA_MEASURES],
+            p1: [fmt(values[m][1]) for m in _SIGMA_MEASURES],
+            "Change": [
+                f"{values[m][2]:+.1%}" if math.isfinite(values[m][2]) else "—"
+                for m in _SIGMA_MEASURES
+            ],
+            "σ-convergence": [
+                "—"
+                if not math.isfinite(values[m][2])
+                else ("yes" if values[m][2] < 0 else "no")
+                for m in _SIGMA_MEASURES
+            ],
+        }
+    )
+    gt = (
+        style_gt(GT(disp, rowname_col="Measure"))
+        .tab_header(
+            title=f"σ-convergence: {var_label}",
+            subtitle=f"dispersion in {p0} and {p1}, {n_units} units",
+        )
+        .tab_source_note(
+            "A fall in dispersion between the two periods is σ-convergence. The "
+            "standard deviation is measured on the log of the variable (the classic σ); "
+            "the Gini index and the coefficient of variation on its levels. "
+            "Change = end / start - 1."
         )
     )
     return summary, gt
@@ -1330,6 +2121,7 @@ def analyze_sigma_convergence(
     time: str | None = None,
     start: float | None = None,
     end: float | None = None,
+    method: str = "trend",
     min_periods: int = 3,
     vcov: str = "hetero",
     theme: str | None = None,
@@ -1337,50 +2129,73 @@ def analyze_sigma_convergence(
 ) -> SigmaConvergenceResult:
     r"""σ-convergence: track and test the cross-sectional dispersion of a panel variable.
 
-    For each period the function measures how spread out the **log** of ``var`` is
-    across units — the standard deviation (the classic σ), the Gini index and the
-    coefficient of variation — and then asks whether that dispersion shrinks over time
-    by regressing the **log dispersion** on time. A **negative** trend slope is
+    For each period the function measures how spread out ``var`` is across units: the
+    standard deviation of its **log** (the classic σ), plus the Gini index and the
+    coefficient of variation of its **levels**. A shrinking dispersion is
     σ-convergence: the cross-sectional distribution is narrowing (units are becoming
     more alike). This is the distributional complement to β-convergence
     (:func:`analyze_beta_convergence`).
 
+    Two ways to ask the question:
+
+    - ``method="trend"`` (default) regresses each measure's **log dispersion** on time
+      over every period; a **negative** slope is σ-convergence. It needs at least
+      three periods.
+    - ``method="endpoints"`` compares the dispersion in the first and the last period
+      of the window, the two-period σ comparison used when a variable is observed at
+      two points in time (as per-capita luminosity is in the India case study); a
+      **fall** between the two periods is σ-convergence. No trend is fitted.
+
     The variable is taken in **levels** and logged internally (so pass GDP per capita,
-    not log GDP per capita). The panel must be **balanced** (every unit present in
-    every period) so the dispersion is comparable across periods.
+    not log GDP per capita). The panel must be **balanced** over the periods compared
+    (every unit present in every period) so the dispersion is comparable.
 
     Parameters
     ----------
     df
         Long panel data frame.
     var
-        Numeric, strictly positive variable in levels whose log dispersion is tracked.
+        Numeric, strictly positive variable in levels whose dispersion is tracked.
+        Rows where it is missing are ignored (so a series observed in only some
+        periods compares those periods).
     entity, time
         Panel identifiers. Default to those declared via :func:`geometrics.set_panel`.
     start, end
         Optional first and last period to include. Default to the full range; the
-        retained window must still be balanced.
+        retained window must still be balanced. With ``method="endpoints"`` the
+        comparison uses the first and the last period with data inside the window.
+    method
+        ``"trend"`` (default): the OLS trend of each measure's log dispersion over all
+        periods. ``"endpoints"``: the dispersion in the first and last period and its
+        proportional change ``end / start - 1``.
     min_periods
         Minimum number of periods required to estimate a dispersion trend (at
-        least 3).
+        least 3). Ignored by ``method="endpoints"``.
     vcov
         Standard errors of the trend regressions: ``"hetero"`` (HC1, default) or
-        ``"iid"``. Does not change the point estimates.
+        ``"iid"``. Does not change the point estimates. Ignored by
+        ``method="endpoints"``.
     theme
         ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
         ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
     title
-        Title for the dual-axis figure.
+        Title for the figure.
 
     Returns
     -------
     SigmaConvergenceResult
-        The per-period dispersion table ``df`` (``time``, ``n_units``, ``mean``,
-        ``std``, ``gini``, ``cv`` — all on log values); the dual-axis ``fig`` (std on
-        the left axis, Gini on the right, with fitted trend overlays); the trend table
-        ``gt`` / ``summary``; the fitted trend ``models``; and the headline trend
-        scalars (``std_slope`` / ``std_se`` / ``std_pvalue`` / ``std_r2`` plus the
-        ``gini_*`` and ``cv_*`` counterparts). ``notes`` records any degraded measure.
+        The per-period dispersion table ``df`` (``time``, ``n_units``, and ``mean`` /
+        ``std`` of the log values, ``gini`` / ``cv`` of the levels; two rows with
+        ``method="endpoints"``). With ``method="trend"``: the dual-axis ``fig`` (std on
+        the left axis, Gini on the right, with fitted trend overlays), the trend table
+        ``gt`` / ``summary``, the fitted trend ``models`` and the trend scalars
+        (``std_slope`` / ``std_se`` / ``std_pvalue`` / ``std_r2`` plus the ``gini_*``
+        and ``cv_*`` counterparts). With ``method="endpoints"``: a two-panel ``fig``
+        (overlaid log distributions; a start-vs-end dumbbell per measure), the
+        comparison table ``gt`` / ``summary``, and the endpoint scalars
+        (``std_start`` / ``std_end`` / ``std_change`` plus the ``gini_*`` and ``cv_*``
+        counterparts). ``method``, ``start`` and ``end`` record the comparison;
+        ``notes`` records any degraded measure.
 
     Raises
     ------
@@ -1389,18 +2204,20 @@ def analyze_sigma_convergence(
     TypeError
         If ``var`` is not numeric.
     ValueError
-        If no usable rows remain, ``var`` has non-positive values (the log is
-        undefined), the panel is unbalanced, or there are too few units/periods.
+        For an unknown ``method`` or ``vcov``, if no usable rows remain, ``var`` has
+        non-positive values (the log is undefined), the panel is unbalanced, or there
+        are too few units/periods.
 
     Notes
     -----
     For a dispersion measure :math:`D_t` computed cross-sectionally at each period
     ``t``, the trend is the OLS slope ``b`` in :math:`\ln D_t = a + b t +
     \varepsilon_t`, so ``b`` is the average proportional change in dispersion per
-    period and ``b < 0`` is σ-convergence. The standard deviation uses ``ddof = 1``;
-    the Gini index is the relative mean absolute difference over twice the mean; the
-    coefficient of variation is the standard deviation over the mean. See Barro &
-    Sala-i-Martin, *Economic Growth*, ch. 11.
+    period and ``b < 0`` is σ-convergence. The endpoint comparison reports
+    :math:`D_{t_1} / D_{t_0} - 1`. The standard deviation uses ``ddof = 1`` on the log
+    values; the Gini index is the relative mean absolute difference over twice the
+    mean, and the coefficient of variation the standard deviation over the mean, both
+    on the levels. See Barro & Sala-i-Martin, *Economic Growth*, ch. 11.
     """
     df = ensure_dataframe(df)
     entity, time = resolve_panel(
@@ -1413,6 +2230,10 @@ def analyze_sigma_convergence(
         raise KeyError(f"{func}: column {var!r} not found in df")
     if not pdt.is_numeric_dtype(df[var]):
         raise TypeError(f"{func}: {var!r} needs to be numeric")
+    if method not in _SIGMA_METHODS:
+        raise ValueError(
+            f"{func}: method must be one of {list(_SIGMA_METHODS)}, got {method!r}"
+        )
     if vcov not in ("hetero", "iid"):
         raise ValueError(f"{func}: vcov must be 'hetero' or 'iid', got {vcov!r}")
 
@@ -1449,6 +2270,16 @@ def analyze_sigma_convergence(
             f"{func}: {var!r} has non-positive values — dispersion is measured on "
             "log values, so the variable must be strictly positive (pass levels)"
         )
+
+    periods = np.sort(work[time].unique())
+    if method == "endpoints":
+        if periods.size < 2:
+            raise ValueError(
+                f"{func}: method='endpoints' needs two distinct periods with data; "
+                f"got {periods.size}"
+            )
+        t0, t1 = float(periods[0]), float(periods[-1])
+        work = work[work[time].isin([t0, t1])]
     work["_gm_log"] = np.log(work[var].to_numpy(dtype=float))
 
     n_units, n_periods, units_missing, periods_missing = _balance_offenders(
@@ -1467,34 +2298,66 @@ def analyze_sigma_convergence(
             f"{func}: need >= 2 units to measure cross-sectional dispersion; "
             f"got {n_units}"
         )
+
+    if method == "endpoints":
+        tab = _period_table(work, "_gm_log", var, time)
+        values = _endpoint_values(tab)
+        fig = _sigma_endpoints_fig(
+            work,
+            "_gm_log",
+            time,
+            t0,
+            t1,
+            values,
+            var_label,
+            title if title is not None else f"σ-convergence: {var_label}",
+        )
+        summary, gt = _sigma_endpoints_summary_and_gt(
+            values, var_label, t0, t1, n_units
+        )
+        nan = float("nan")
+        return SigmaConvergenceResult(
+            df=tab,
+            fig=fig,
+            gt=gt,
+            summary=summary,
+            models=[],
+            var=var,
+            entity=entity,
+            time=time,
+            n_periods=n_periods,
+            n_units=n_units,
+            std_slope=nan,
+            std_se=nan,
+            std_pvalue=nan,
+            std_r2=nan,
+            notes=tuple(notes),
+            method="endpoints",
+            start=t0,
+            end=t1,
+            std_start=values["std"][0],
+            std_end=values["std"][1],
+            std_change=values["std"][2],
+            gini_start=values["gini"][0],
+            gini_end=values["gini"][1],
+            gini_change=values["gini"][2],
+            cv_start=values["cv"][0],
+            cv_end=values["cv"][1],
+            cv_change=values["cv"][2],
+        )
+
     if n_periods < max(3, min_periods):
+        hint = (
+            " — with two periods, compare them with method='endpoints'"
+            if n_periods == 2
+            else ""
+        )
         raise ValueError(
             f"{func}: need >= {max(3, min_periods)} periods to estimate a dispersion "
-            f"trend; got {n_periods}"
+            f"trend; got {n_periods}{hint}"
         )
 
-    tab = _period_table(work, "_gm_log", time)
-
-    # Degradation guards: the Gini needs non-negative values; the CV a strictly
-    # positive mean. Both are evaluated on the *log* values.
-    if bool((work["_gm_log"] < 0.0).any()):
-        tab["gini"] = float("nan")
-        msg = (
-            f"{func}: log {var!r} has negative values (units below 1 in levels); the "
-            "Gini index is undefined on them and was set to NaN"
-        )
-        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
-        notes.append(msg)
-    means = tab["mean"].to_numpy(dtype=float)
-    max_abs = float(np.max(np.abs(means)))
-    if bool(np.min(means) <= 1e-10 * (1.0 + max_abs)):
-        tab["cv"] = float("nan")
-        msg = (
-            f"{func}: a period mean of log {var!r} is not strictly positive; the "
-            "coefficient of variation is undefined and was set to NaN"
-        )
-        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
-        notes.append(msg)
+    tab = _period_table(work, "_gm_log", var, time)
 
     trends = {m: _dispersion_trend(tab, m, time, vcov) for m in _SIGMA_MEASURES}
     for m in _SIGMA_MEASURES:
@@ -1539,4 +2402,7 @@ def analyze_sigma_convergence(
         cv_pvalue=trends["cv"][4],
         cv_r2=trends["cv"][5],
         notes=tuple(notes),
+        method="trend",
+        start=float(tab[time].iloc[0]),
+        end=float(tab[time].iloc[-1]),
     )

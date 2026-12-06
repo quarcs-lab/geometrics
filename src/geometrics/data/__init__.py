@@ -88,6 +88,9 @@ _PAPER_COLS = {
     "light_growth96_10rcr_cap": "growth_ntl_pc_9610",
 }
 
+#: Horizon (years) of the paper's growth rate ``growth_ntl_pc_9610`` (1996--2010).
+_PC_HORIZON = 14
+
 #: Population columns.
 _POP_COLS = {
     "pop_96": "pop_1996",
@@ -123,6 +126,7 @@ _PANEL_COLUMNS = [
     "ntl_rural",
     "ntl_urban",
     "ntl_total",
+    "ntl_pc",
     *_PAPER_COLS.values(),
     *_POP_COLS.values(),
     *_CONTROL_COLS.values(),
@@ -163,8 +167,19 @@ def _build_india_panel(raw: pd.DataFrame) -> pd.DataFrame:
         frame["ntl_total"] = raw[f"t{year}_1996_rcr_snd"].to_numpy()
         frames.append(frame)
 
-    df = pd.concat(frames, ignore_index=True)[_PANEL_COLUMNS]
+    df = pd.concat(frames, ignore_index=True)
     df["year"] = df["year"].astype("int64")
+    # Per-capita luminosity exists only where population does: 1996 is the paper's
+    # level, 2010 is rebuilt from it and the paper's annualized growth rate exactly as
+    # the source paper's c02 notebook does; the other years stay missing.
+    base = df["ntl_pc_1996"].to_numpy(dtype=float)
+    rate = df["growth_ntl_pc_9610"].to_numpy(dtype=float)
+    df["ntl_pc"] = np.where(
+        df["year"] == 1996,
+        base,
+        np.where(df["year"] == 2010, base * np.exp(_PC_HORIZON * rate), np.nan),
+    )
+    df = df[_PANEL_COLUMNS]
     return df.sort_values(["statedist", "year"], ignore_index=True)
 
 
@@ -183,11 +198,17 @@ def load_india() -> tuple[gpd.GeoDataFrame, pd.DataFrame, pd.DataFrame]:
     df : pandas.DataFrame
         Long panel of 3120 rows (520 districts x 6 years: 1996, 1999, 2000,
         2004, 2005, 2010). Year-varying nighttime luminosity
-        (``ntl_rural``, ``ntl_urban``, ``ntl_total``), the paper-replication
-        columns (``ntl_pc_1996``, ``log_ntl_pc_1996``,
-        ``growth_ntl_pc_9610``; carried verbatim from the source), two
-        population columns, and the 16 conditional controls (repeated per
-        year). Sorted by ``statedist`` then ``year``.
+        (``ntl_rural``, ``ntl_urban``, ``ntl_total``); the per-capita series
+        ``ntl_pc``, observed in 1996 and 2010 only (population exists for
+        1996 and 2001 alone), with the 2010 value rebuilt as
+        ``ntl_pc_1996 * exp(14 * growth_ntl_pc_9610)`` exactly as the paper
+        does, so ``analyze_beta_convergence(df, "ntl_pc")`` and
+        ``analyze_sigma_convergence(df, "ntl_pc", method="endpoints")``
+        reproduce its results; the paper-replication columns
+        (``ntl_pc_1996``, ``log_ntl_pc_1996``, ``growth_ntl_pc_9610``;
+        carried verbatim from the source); two population columns; and the
+        16 conditional controls (repeated per year). Sorted by ``statedist``
+        then ``year``.
     df_dict : pandas.DataFrame
         Data dictionary with one row per ``df`` column, in ``df`` column
         order, with columns

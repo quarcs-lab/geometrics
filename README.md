@@ -58,7 +58,9 @@ Run the apps locally with `streamlit run app_explore.py` (or `app_analyze.py` /
 
 - **India** — 520 districts observed by satellite nighttime lights (1996-2010), from
   [Mendez, Kabiraj & Li (quarcs-lab/project2025s-py)](https://github.com/quarcs-lab/project2025s-py):
-  `gm.data.load_india()`, `load_india_states()`
+  `gm.data.load_india()`, `load_india_states()`. The convergence functions reproduce
+  the paper's published results (its Fig. 2, Tables 2-4 and σ-convergence result)
+  from the shipped data.
 - **Bolivia** — PWT-anchored local GDP (2021 PPP US$, 2012-2022),
   derived from [Rossi-Hansberg & Zhang (2026)](https://bfidatastudio.org/gdp) and
   Penn World Table 11.0: `gm.data.load_bolivia()` (112 provinces),
@@ -79,11 +81,12 @@ gdf, df, df_dict = gm.data.load_india()      # ID-only geometry, long panel, dic
 df = gm.set_labels(df, df_dict, set_panel=True)
 
 gm.explore_choropleth_map(df, "ntl_total", gdf=gdf, period=2010).fig
-w = gm.make_weights(gdf, method="knn", k=6)
+w = gm.make_weights(gdf, method="knn", k=6, crs=None)  # the source paper's weights
 gm.explore_lisa_cluster_map(df, "log_ntl_pc_1996", gdf=gdf, w=w).fig
 
+# Growth of lights per person, 1996-2010, with spillovers (the paper's Table 2, Model 1)
 res = gm.analyze_beta_convergence(
-    df, "ntl_total", model="sdm", gdf=gdf, w=w
+    df, "ntl_pc", model="sdm", gdf=gdf, w=w
 )
 print(res.interpret())                       # plain-language reading
 res.fig                                      # convergence scatter
@@ -97,8 +100,9 @@ res.fig                                      # convergence scatter
 - **Space-time dynamics** — cross-sectional distribution evolution
   (`explore_distribution_over_time`), entity-by-time heatmaps
 - **Convergence** — β-convergence with OLS or spatial (SAR/SEM/SLX/SDM) estimators and
-  LeSage-Pace impact decomposition, σ-convergence, Phillips-Sul convergence clubs with
-  club maps
+  LeSage-Pace impact decomposition, paper-style comparison tables of several
+  specifications (`compare_beta_convergence`), σ-convergence (a dispersion trend or a
+  start-vs-end comparison), Phillips-Sul convergence clubs with club maps
 - **Spatial econometrics** — the spreg suite (`analyze_spatial_model`), LM diagnostics
   with a model recommendation (`analyze_spatial_diagnostics`), alternative-weights
   robustness (`analyze_spatial_model_by_weights`), and fixed-effects spatial panel

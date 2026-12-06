@@ -36,16 +36,20 @@ __all__ = [
     "load_dataset",
     "get_weights",
     "run_cached",
+    "convergence_var",
     "nonpositive_units",
     "keep_positive_units",
 ]
 
 # Display name -> loader spec. "loader" is resolved from geometrics.data by name (or a
-# callable injected by tests); "note" is the sidebar caption.
+# callable injected by tests); "note" is the sidebar caption; the optional
+# "convergence_var" is the convergence page's default variable.
 DATASETS: dict[str, dict[str, Any]] = {
     "India — 520 districts, night lights 1996-2010": {
         "loader": "load_india",
         "note": "DMSP-OLS satellite nighttime lights (Mendez, Kabiraj & Li).",
+        # the paper's β/σ results are on per-capita luminosity (1996 and 2010)
+        "convergence_var": "ntl_pc",
     },
     "Bolivia — 112 provinces, GDP pc 2012-2022": {
         "loader": "load_bolivia",
@@ -62,6 +66,11 @@ DATASETS: dict[str, dict[str, Any]] = {
 }
 
 WEIGHTS_METHODS = ("queen", "knn")
+
+
+def convergence_var(name: str) -> str | None:
+    """Return the convergence page's default variable for a dataset, if its spec names one."""
+    return DATASETS.get(name, {}).get("convergence_var")
 
 
 def _resolve_loader(spec: dict[str, Any]) -> Callable:

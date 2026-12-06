@@ -18,6 +18,31 @@ df = gm.set_labels(df, dictionary, set_panel=True)
 display(df[["statedist", "year", "ntl_total"]].head())
 """
 INDIA_W = INDIA + 'w = gm.make_weights(gdf, method="knn", k=6)\n'
+#: The data of Mendez, Kabiraj & Li (2026): per-capita lights in 1996 and 2010 and the
+#: paper's spatial weights, six nearest neighbors on WGS84 district centroids.
+INDIA_PAPER = """\
+gdf, df, dictionary = gm.data.load_india()
+df = gm.set_labels(df, dictionary, set_panel=True)
+w = gm.make_weights(gdf, method="knn", k=6, crs=None)
+display(df.loc[df["year"].isin([1996, 2010]), ["statedist", "district", "year", "ntl_pc"]].head())
+"""
+#: Models 1-4 of the paper's Table 2: controls and state fixed effects on or off.
+INDIA_MODELS = (
+    INDIA_PAPER
+    + """\
+# The paper's 16 geographic and socioeconomic controls (the initial level is the regressor).
+controls = [
+    v for v in dictionary.loc[dictionary["role"] == "covariate", "var_name"]
+    if v != "log_ntl_pc_1996"
+]
+specs = {
+    "Model 1": (None, None),
+    "Model 2": (None, "state"),
+    "Model 3": (controls, None),
+    "Model 4": (controls, "state"),
+}
+"""
+)
 BOLIVIA = """\
 gdf, df, dictionary = gm.data.load_bolivia()
 df = gm.set_labels(df, dictionary, set_panel=True)
@@ -71,7 +96,11 @@ display(df.head())
 READING = "display(Markdown(result.interpret()))"
 #: Recipes whose figure has two panels side by side: the docs give it a 760 px floor
 #: (scrolled sideways on a phone) so the panels stay readable.
-WIDE = {"explore_lisa_cluster_map"}
+WIDE = {
+    "explore_lisa_cluster_map",
+    "analyze_sigma_convergence",
+    "compare_beta_convergence",
+}
 
 
 def result(
@@ -130,25 +159,35 @@ EXAMPLES = {
         'gm.explore_spacetime_heatmap(df, "ln_gdppc", gdf=gdf, sort_by="north_south")',
     ),
     "analyze_beta_convergence": Example(
-        "Compare growth on initial log income in OLS and a spatial Durbin model on the same Bolivian province sample. Direct and indirect estimates are associations, not identified causal spillovers.",
-        BOLIVIA,
-        """ols = gm.analyze_beta_convergence(df, "gdppc")
-geometry = gdf[gdf["gid"].isin(ols.df["gid"])].copy()
-w = gm.make_weights(geometry, method="knn", k=6)
-sdm = gm.analyze_beta_convergence(
-    df, "gdppc", spatial=True, gdf=geometry, w=w, n_draws=300
+        "Reproduce Model 1 of Mendez, Kabiraj & Li (2026): growth of nighttime lights per person between 1996 and 2010 on its initial level, in OLS and a spatial Durbin model on the paper's six-nearest-neighbor weights. The scatter is the paper's Fig. 2, with its outlying districts named; direct and indirect estimates are associations, not identified causal spillovers.",
+        INDIA_PAPER,
+        """ols = gm.analyze_beta_convergence(
+    df, "ntl_pc", label=["Bharuch", "Chamoli", "Rudraprayag"]
 )
-print(f"OLS slope: {ols.beta_total:.4f}")
-print(f"SDM direct / indirect / total: {sdm.beta_direct:.4f} / "
-      f"{sdm.beta_indirect:.4f} / {sdm.beta_total:.4f}")
-display(sdm.fig)
+sdm = gm.analyze_beta_convergence(df, "ntl_pc", model="sdm", gdf=gdf, w=w)
+print(f"OLS slope: {ols.beta_total:.3f}; speed {ols.speed:.1%} a year; "
+      f"half-life {ols.half_life:.0f} years")
+print(f"SDM direct / indirect / total: {sdm.beta_direct:.3f} / "
+      f"{sdm.beta_indirect:.3f} / {sdm.beta_total:.3f}")
+display(ols.fig)
 display(Markdown(sdm.interpret()))""",
     ),
     "analyze_sigma_convergence": result(
-        "Track dispersion in log GDP per person across Bolivian provinces. Falling dispersion is sigma convergence, a different question from beta catch-up.",
-        BOLIVIA,
-        'gm.analyze_sigma_convergence(df, "gdppc")',
-        "display(result.df)\ndisplay(result.fig)",
+        "Compare the spread of log nighttime lights per person across Indian districts in 1996 and 2010, the paper's sigma-convergence result. The series has two observation years, so the endpoints mode compares them directly; with three or more years the default mode fits a dispersion trend instead.",
+        INDIA_PAPER,
+        'gm.analyze_sigma_convergence(df, "ntl_pc", method="endpoints")',
+        "display(result.gt)\ndisplay(result.fig)",
+    ),
+    "compare_beta_convergence": result(
+        "Fit the paper's four specifications as spatial Durbin models and stack them into its Tables 2 and 3: OLS beside the SDM's direct, indirect and total associations, with the implied speeds and half-lives.",
+        INDIA_MODELS,
+        """gm.compare_beta_convergence({
+    name: gm.analyze_beta_convergence(
+        df, "ntl_pc", x, model="sdm", gdf=gdf, w=w, fixed_effects=fe
+    )
+    for name, (x, fe) in specs.items()
+})""",
+        "display(result.gt)\ndisplay(result.fig)",
     ),
     "analyze_convergence_clubs": result(
         "Use Phillips-Sul log(t) tests to look for groups with shared paths in Bolivia. Clubs are data-driven; check sensitivity to the sample and series definition.",
@@ -479,8 +518,8 @@ LOADERS = {
     "load_india": (
         "",
         "statedist",
-        "ntl_total",
-        "Load the India district panel of observed nighttime lights.",
+        "ntl_pc",
+        "Load the India district panel of observed nighttime lights. Lights per person (ntl_pc) exist only in 1996 and 2010, the endpoints of the source paper's convergence analysis; the other years are missing.",
     ),
     "load_india_states": (
         "",

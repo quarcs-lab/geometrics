@@ -1,6 +1,7 @@
 """Plain-language interpretation of the convergence results (β, σ, clubs).
 
 Duck-typed against :class:`geometrics._types.BetaConvergenceResult`,
+:class:`geometrics._types.BetaComparisonResult`,
 :class:`geometrics._types.SigmaConvergenceResult` and
 :class:`geometrics._types.ConvergenceClubsResult` (this module never imports them):
 each function reads the result's scalar fields / frames and returns Markdown.
@@ -16,6 +17,7 @@ from geometrics.pedagogy._interpret._shared import _ASSOC_NOTE
 
 __all__ = [
     "interpret_beta_convergence",
+    "interpret_beta_comparison",
     "interpret_sigma_convergence",
     "interpret_convergence_clubs",
 ]
@@ -119,15 +121,101 @@ def interpret_beta_convergence(result: Any, *, lang: str = "en") -> str:
     return "\n".join(lines)
 
 
+def interpret_beta_comparison(result: Any, *, lang: str = "en") -> str:
+    """Interpret a comparison of β-convergence fits: range of totals, speeds, spillovers.
+
+    Parameters
+    ----------
+    result
+        A comparison result exposing the one-row-per-column ``summary`` frame
+        (``column``, ``spec``, ``model``, ``total``, ``se_total``, ``speed``,
+        ``half_life``, ``var``).
+    lang
+        Language code (only ``"en"`` is shipped).
+
+    Returns
+    -------
+    str
+        A Markdown reading of how the convergence estimate varies across fits.
+    """
+    summary = getattr(result, "summary", None)
+    if summary is None or len(summary) == 0:
+        return "There are no fits to compare.\n\n" + _ASSOC_NOTE
+    rows = summary.to_dict("records")
+    var = str(rows[0].get("var", "the variable"))
+    totals = [float(r["total"]) for r in rows if math.isfinite(float(r["total"]))]
+    speeds = [float(r["speed"]) for r in rows if math.isfinite(float(r["speed"]))]
+    lives = [
+        float(r["half_life"]) for r in rows if math.isfinite(float(r["half_life"]))
+    ]
+
+    lines = [
+        f"Across {len(rows)} estimates, the total association between the growth of "
+        f"**{var}** and its initial log level ranges from {fmt_num(min(totals))} to "
+        f"{fmt_num(max(totals))}."
+        if totals
+        else f"None of the {len(rows)} estimates has a finite total slope."
+    ]
+    if totals and all(t < 0 for t in totals):
+        lines.append(
+            "Every estimate is negative, so the β-convergence pattern (initially lower "
+            "units growing faster) holds in all specifications."
+        )
+    elif totals and any(t < 0 for t in totals):
+        lines.append(
+            "The sign differs across specifications, so the convergence verdict "
+            "depends on the specification."
+        )
+    if speeds:
+        span = (
+            f" and half-lives from about {fmt_num(min(lives))} to "
+            f"{fmt_num(max(lives))} periods"
+            if lives
+            else ""
+        )
+        lines.append(
+            f"The implied speeds of convergence run from {fmt_num(min(speeds) * 100)}% "
+            f"to {fmt_num(max(speeds) * 100)}% per period{span}."
+        )
+
+    # OLS vs spatial pairs within the same specification.
+    larger = 0
+    pairs = 0
+    for spec in dict.fromkeys(r["spec"] for r in rows):
+        members = [r for r in rows if r["spec"] == spec]
+        ols = [r for r in members if r["model"] == "ols"]
+        spatial = [r for r in members if r["model"] != "ols"]
+        if ols and spatial:
+            a, b = float(ols[0]["total"]), float(spatial[0]["total"])
+            if math.isfinite(a) and math.isfinite(b):
+                pairs += 1
+                larger += int(abs(b) > abs(a))
+    if pairs:
+        lines.append(
+            f"In {larger} of {pairs} specification(s) the spatial model's total is "
+            "larger in magnitude than its OLS baseline: once spillovers through "
+            "neighbors are counted, initial levels are associated with a faster catch-"
+            "up."
+            if larger
+            else f"In none of the {pairs} specification(s) is the spatial model's total "
+            "larger in magnitude than its OLS baseline."
+        )
+
+    lines += ["", _ASSOC_NOTE]
+    return "\n".join(lines)
+
+
 def interpret_sigma_convergence(result: Any, *, lang: str = "en") -> str:
     """Interpret a σ-convergence fit: whether the cross-sectional dispersion narrows.
 
     Parameters
     ----------
     result
-        A σ-convergence result exposing ``var``, ``n_units``, ``n_periods`` and the
-        per-measure trend scalars (``std_slope`` / ``std_pvalue``, ``gini_slope``,
-        ``cv_slope``).
+        A σ-convergence result exposing ``var``, ``n_units``, ``n_periods``,
+        ``method`` and either the per-measure trend scalars (``std_slope`` /
+        ``std_pvalue``, ``gini_slope``, ``cv_slope``) or, for
+        ``method="endpoints"``, the endpoint scalars (``std_start`` / ``std_end`` /
+        ``std_change`` and the ``gini_*`` / ``cv_*`` counterparts).
     lang
         Language code (only ``"en"`` is shipped).
 
@@ -136,6 +224,9 @@ def interpret_sigma_convergence(result: Any, *, lang: str = "en") -> str:
     str
         A Markdown reading of the dispersion trend and measure agreement.
     """
+    if str(getattr(result, "method", "trend")) == "endpoints":
+        return _interpret_sigma_endpoints(result)
+
     var = str(getattr(result, "var", "the variable"))
     n_units = int(getattr(result, "n_units", 0))
     n_periods = int(getattr(result, "n_periods", 0))
@@ -170,9 +261,9 @@ def interpret_sigma_convergence(result: Any, *, lang: str = "en") -> str:
         negatives = sum(1 for s in finite if s < 0)
         if negatives == len(finite):
             lines.append(
-                "All estimated measures (standard deviation, Gini, coefficient of "
-                "variation) trend downward, so the narrowing is not an artifact of "
-                "one dispersion metric."
+                "All estimated measures (standard deviation of the log; Gini and "
+                "coefficient of variation of the levels) trend downward, so the "
+                "narrowing is not an artifact of one dispersion metric."
             )
         elif negatives == 0:
             lines.append(
@@ -183,6 +274,69 @@ def interpret_sigma_convergence(result: Any, *, lang: str = "en") -> str:
             lines.append(
                 "The dispersion measures disagree in sign — the verdict depends on "
                 "the metric, so read the trend table before concluding either way."
+            )
+
+    lines += ["", _ASSOC_NOTE]
+    return "\n".join(lines)
+
+
+def _pct(value: float) -> str:
+    """Format a proportional change as a signed percentage (``-13.5%``)."""
+    return f"{value * 100:+.1f}%" if math.isfinite(value) else "n/a"
+
+
+def _interpret_sigma_endpoints(result: Any) -> str:
+    """Interpret a two-period (``method="endpoints"``) σ-convergence comparison."""
+    var = str(getattr(result, "var", "the variable"))
+    n_units = int(getattr(result, "n_units", 0))
+    start = float(getattr(result, "start", float("nan")))
+    end = float(getattr(result, "end", float("nan")))
+    sd0 = float(getattr(result, "std_start", float("nan")))
+    sd1 = float(getattr(result, "std_end", float("nan")))
+    sd_change = float(getattr(result, "std_change", float("nan")))
+    gini_change = float(getattr(result, "gini_change", float("nan")))
+    cv_change = float(getattr(result, "cv_change", float("nan")))
+    p0, p1 = f"{start:g}", f"{end:g}"
+
+    if not math.isfinite(sd_change):
+        lines = [
+            f"The dispersion of **{var}** could not be compared between {p0} and "
+            f"{p1} (see the result's notes)."
+        ]
+    else:
+        direction = "fell" if sd_change < 0 else "rose"
+        verdict = (
+            "σ-convergence: the units became more alike over the period"
+            if sd_change < 0
+            else "σ-divergence: the units drifted apart over the period"
+        )
+        lines = [
+            f"Across {n_units:,} units, the cross-sectional standard deviation of log "
+            f"**{var}** {direction} from {fmt_num(sd0)} in {p0} to {fmt_num(sd1)} in "
+            f"{p1}, a change of {_pct(sd_change)}.",
+            f"A narrower distribution at the end than at the start is {verdict}. "
+            "This is a comparison of two snapshots, so it carries no trend test.",
+        ]
+
+    finite = [c for c in (sd_change, gini_change, cv_change) if math.isfinite(c)]
+    if len(finite) > 1:
+        negatives = sum(1 for c in finite if c < 0)
+        detail = f"Gini {_pct(gini_change)}, coefficient of variation {_pct(cv_change)}"
+        if negatives == len(finite):
+            lines.append(
+                f"The inequality of the levels falls too ({detail}), so the "
+                "narrowing does not hinge on one dispersion metric."
+            )
+        elif negatives == 0:
+            lines.append(
+                f"The inequality of the levels rises too ({detail}), so the widening "
+                "is consistent across dispersion metrics."
+            )
+        else:
+            lines.append(
+                f"The measures disagree in sign ({detail}): the log spread and the "
+                "inequality of the levels move differently, so read the comparison "
+                "table before concluding either way."
             )
 
     lines += ["", _ASSOC_NOTE]

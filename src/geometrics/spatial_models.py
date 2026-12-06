@@ -10,11 +10,13 @@ paper (notebooks c04/c07):
   OLS residuals plus Moran's I, with the Anselin-Florax model recommendation.
 * :func:`analyze_spatial_model_by_weights` — re-estimate the same model under a suite
   of alternative spatial weights and compare the focal regressor's impacts (the c07
-  robustness exercise), as a table and a three-facet dot-whisker figure.
+  robustness exercise behind the paper's Table 4), as a table and a three-facet
+  dot-whisker figure.
 
 All estimation is done by :mod:`spreg` (stdout suppressed); impacts are computed
 in-package from ``betas`` + ``vm`` via :mod:`geometrics._impacts` (terms located by
-their ``name_x`` labels, never scraped from printed summaries).
+their ``name_x`` labels, never scraped from printed summaries); by default the
+lag/Durbin impacts use the exact LeSage-Pace split (``impact_method="exact"``).
 """
 
 from __future__ import annotations
@@ -119,6 +121,19 @@ _DEFAULT_WEIGHTS_SUITE = (
 )
 
 _STARS_NOTE = "*** p<0.01, ** p<0.05, * p<0.10 (z-based)"
+
+#: How lag/Durbin impacts are split into direct and indirect effects.
+_IMPACT_METHODS = ("exact", "legacy")
+
+
+def _check_impact_method(impact_method: str, *, func: str) -> str:
+    """Validate ``impact_method`` (``"exact"`` or ``"legacy"``) and return it."""
+    if impact_method not in _IMPACT_METHODS:
+        raise ValueError(
+            f"{func}: impact_method must be one of {list(_IMPACT_METHODS)}, got "
+            f"{impact_method!r}"
+        )
+    return impact_method
 
 
 # ---------------------------------------------------------------------------
@@ -355,8 +370,16 @@ def _impact_table(
     slx_mask: list[bool] | None,
     n_draws: int,
     seed: int | None,
+    impact_method: str = "exact",
 ) -> pd.DataFrame | None:
-    """Compute the per-covariate impact table for models where impacts are defined."""
+    """Compute the per-covariate impact table for models where impacts are defined.
+
+    ``impact_method="exact"`` takes the average diagonal and row sum of each
+    regressor's impact matrix ``(I - rho W)^-1 (b I + g W)`` (the LeSage-Pace
+    decomposition of the source paper and of Stata's ``estat impact``); ``"legacy"``
+    keeps the earlier approximation that leaves the lagged coefficient ``g`` out of the
+    direct effect.
+    """
     cov_mask = list(slx_mask[: len(cov_names)]) if slx_mask is not None else None
     if model in _MC_IMPACT_MODELS:
         return mc_impacts(
@@ -367,7 +390,7 @@ def _impact_table(
             slx_mask=cov_mask if model == "sdm" else None,
             n_draws=n_draws,
             seed=seed,
-            method="full",
+            method="exact" if impact_method == "exact" else "full",
         )
     if model in _SLX_IMPACT_MODELS:
         return analytic_slx_impacts(fitted, cov_names, cov_mask)
@@ -463,6 +486,7 @@ def analyze_spatial_model(
     time: str | None = None,
     fixed_effects: str | None = None,
     impacts: bool = True,
+    impact_method: str = "exact",
     n_draws: int = 10_000,
     seed: int | None = 12345,
     spat_diag: bool = False,
@@ -512,6 +536,15 @@ def analyze_spatial_model(
         Compute the impact table where defined (sar/sdm: Monte-Carlo; slx/sdem:
         analytic). OLS and pure error models have no impact
         decomposition (``impacts`` is ``None``).
+    impact_method
+        How lag/Durbin impacts (``sar`` / ``sdm``) are split into direct and indirect
+        effects. ``"exact"`` (default) takes the average diagonal (direct) and row sum
+        (total) of each regressor's impact matrix ``(I - rho W)^-1 (b I + g W)``, the
+        LeSage-Pace decomposition used by the source paper and Stata's
+        ``estat impact``; Monte-Carlo draws with an unstable ``rho`` are dropped, and
+        standard errors are withheld when fewer than 90% of the draws are kept.
+        ``"legacy"`` reproduces geometrics 0.2.3 and earlier, which left the lagged
+        coefficient ``g`` out of the direct effect (it differs only for ``sdm``).
     n_draws
         Monte-Carlo draws for the impact standard errors.
     seed
@@ -540,9 +573,10 @@ def analyze_spatial_model(
     TypeError
         If the outcome or a covariate is not numeric.
     ValueError
-        For an unknown ``model`` / ``method``, the unsupported ``sdem`` +
-        ``gm`` combination, an unknown ``period``, or too few / degenerate
-        observations.
+        For an unknown ``model`` / ``method`` / ``impact_method``, the unsupported
+        ``sdem`` + ``gm`` combination, an unknown ``period``, too few / degenerate
+        observations, or (``impact_method="exact"``) a fitted ``rho`` outside the
+        stable range of the spatial multiplier.
     """
     func = "analyze_spatial_model"
     df = ensure_dataframe(df)
@@ -566,6 +600,7 @@ def analyze_spatial_model(
             f"{func}: the spatial Durbin error model has no GM estimator in spreg — "
             "use method='ml'"
         )
+    impact_method = _check_impact_method(impact_method, func=func)
     if impacts and model in _MC_IMPACT_MODELS and n_draws < 2:
         raise ValueError(f"{func}: n_draws must be at least 2, got {n_draws}")
 
@@ -631,6 +666,7 @@ def analyze_spatial_model(
             slx_mask=slx_mask,
             n_draws=n_draws,
             seed=seed,
+            impact_method=impact_method,
         )
         if impacts_df is None:
             notes.append(
@@ -672,6 +708,7 @@ def analyze_spatial_model(
         impacts=impacts_df,
         n_draws=draws_used,
         notes=tuple(notes),
+        impact_method=impact_method,
     )
 
 
@@ -1098,6 +1135,7 @@ def analyze_spatial_model_by_weights(
     entity: str | None = None,
     time: str | None = None,
     fixed_effects: str | None = None,
+    impact_method: str = "exact",
     n_draws: int = 10_000,
     seed: int | None = 12345,
     theme: str | None = None,
@@ -1138,6 +1176,15 @@ def analyze_spatial_model_by_weights(
         Panel identifiers; default to the ids declared via :func:`geometrics.set_panel`.
     fixed_effects
         Categorical column expanded to ``drop_first`` dummies in each design.
+    impact_method
+        How lag/Durbin impacts (``sar`` / ``sdm``) are split into direct and indirect
+        effects. ``"exact"`` (default) takes the average diagonal (direct) and row sum
+        (total) of each regressor's impact matrix ``(I - rho W)^-1 (b I + g W)``, the
+        LeSage-Pace decomposition used by the source paper and Stata's
+        ``estat impact``; Monte-Carlo draws with an unstable ``rho`` are dropped, and
+        standard errors are withheld when fewer than 90% of the draws are kept.
+        ``"legacy"`` reproduces geometrics 0.2.3 and earlier, which left the lagged
+        coefficient ``g`` out of the direct effect (it differs only for ``sdm``).
     n_draws
         Monte-Carlo draws for the impact standard errors (the RNG is re-seeded per
         weights specification, so rows are reproducible individually).
@@ -1163,8 +1210,9 @@ def analyze_spatial_model_by_weights(
     TypeError
         If the outcome or a covariate is not numeric.
     ValueError
-        For a model without impacts (``ols`` / ``error``), an empty ``weights``
-        mapping, an unknown ``baseline`` or ``focal``, or degenerate data.
+        For a model without impacts (``ols`` / ``error``), an unknown
+        ``impact_method``, an empty ``weights`` mapping, an unknown ``baseline`` or
+        ``focal``, or degenerate data.
     """
     func = "analyze_spatial_model_by_weights"
     df = ensure_dataframe(df)
@@ -1183,6 +1231,7 @@ def analyze_spatial_model_by_weights(
             f"{func}: model {model!r} has no impact decomposition to compare — "
             f"choose from {[*_MC_IMPACT_MODELS, *_SLX_IMPACT_MODELS]}"
         )
+    impact_method = _check_impact_method(impact_method, func=func)
     if model in _MC_IMPACT_MODELS and n_draws < 2:
         raise ValueError(f"{func}: n_draws must be at least 2, got {n_draws}")
     focal = focal if focal is not None else covs[0]
@@ -1266,6 +1315,7 @@ def analyze_spatial_model_by_weights(
             ),
             n_draws=n_draws,
             seed=seed,
+            impact_method=impact_method,
         )
         assert impact is not None  # guarded by the model check above
         row = impact.iloc[0]
@@ -1299,4 +1349,5 @@ def analyze_spatial_model_by_weights(
         focal=focal,
         model=model,
         notes=tuple(notes),
+        impact_method=impact_method,
     )
