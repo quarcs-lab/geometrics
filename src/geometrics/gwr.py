@@ -38,6 +38,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -177,7 +178,9 @@ def _prepare_local(
             f"{n} units — the golden-section bandwidth search can be slow at this "
             "size; consider passing an explicit bandwidth (bw=...)"
         )
-        warnings.warn(f"{func}: {message}", GeometricsWarning, stacklevel=3)
+        warnings.warn(
+            f"{func}: {message}", GeometricsWarning, stacklevel=find_stack_level()
+        )
         notes.append(message)
 
     # Calibration coordinates: metric-CRS centroids, never lon/lat degrees.

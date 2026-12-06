@@ -82,6 +82,7 @@ _SUBMODULE_EXPORTS: dict[str, tuple[str, ...]] = {
     "geometrics._roles": ("set_roles",),
     "geometrics._data_dict": ("build_data_dict",),
     "geometrics._theme": ("set_palette", "get_palette"),
+    "geometrics._warnings": ("GeometricsWarning", "GeometricsDeprecationWarning"),
     "geometrics._types": (
         "ChoroplethMapResult",
         "ConnectivityMapResult",
@@ -174,6 +175,9 @@ __all__ = [
     "explain",
     "list_topics",
     "Explainer",
+    # ===== WARNINGS =====
+    "GeometricsWarning",
+    "GeometricsDeprecationWarning",
     # ===== DATA =====
     "data",
     # ===== RESULT TYPES =====
@@ -257,6 +261,7 @@ if TYPE_CHECKING:
         TheilDecompositionResult,
         WeightsRobustnessResult,
     )
+    from geometrics._warnings import GeometricsDeprecationWarning, GeometricsWarning
     from geometrics.clubs import analyze_convergence_clubs
     from geometrics.convergence import (
         analyze_beta_convergence,

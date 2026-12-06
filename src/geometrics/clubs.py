@@ -41,6 +41,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -706,7 +707,7 @@ def _clubs_map(
             f"unit(s) without club data and {n_unmatched_df} panel unit(s) without "
             "geometry were left off the map"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     sub = gdf.loc[matched]
     labels = [_club_name(club_by_id[str(i)]) for i in sub[gdf_entity]]
@@ -892,7 +893,7 @@ def analyze_convergence_clubs(
             f"{func}: found duplicate ({entity!r}, {time!r}) rows; kept the first of "
             f"each ({before - len(work)} dropped)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     wide = work.pivot(index=entity, columns=time, values=var).sort_index(axis=1)

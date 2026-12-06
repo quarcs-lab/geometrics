@@ -42,6 +42,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -109,7 +110,7 @@ def _panel_wide(
             f"{func}: kept the first of {int(dup.sum())} duplicate "
             f"({entity!r}, {time!r}) row(s)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     ids = list(dict.fromkeys(sub[entity].dropna()))
@@ -184,7 +185,7 @@ def _discretize(
                 f"{func}: the pooled {scheme} classification produced {k_eff} "
                 f"classes instead of the requested {k} (ties in the data)"
             )
-            warnings.warn(msg, GeometricsWarning, stacklevel=3)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
     return class_ids, k_eff, scheme, notes
 
@@ -394,14 +395,14 @@ def analyze_markov_transitions(
             f"{func}: state(s) {empty_rows} were never observed as an origin — their "
             "transition row was filled as absorbing (probability 1 of staying)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if degenerate:
         msg = (
             f"{func}: the chain is reducible (multiple recurrent classes), so a "
             "single ergodic steady-state distribution does not exist — reported as NaN"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     p = pd.DataFrame(p_arr, index=list(states), columns=list(states))
@@ -670,7 +671,7 @@ def analyze_spatial_markov(
             f"{func}: the LR / Q homogeneity tests could not be (fully) computed — "
             "some conditional transition matrices are too sparse (degenerate cells)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     # Steady states per neighbor class; giddy returns a list / object array when a
@@ -695,7 +696,7 @@ def analyze_spatial_markov(
             f"{func}: no unique ergodic distribution for {degenerate_lags} (the "
             "conditional chain is reducible) — reported as NaN"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     steady_states = pd.DataFrame(
         np.vstack(steady_rows), index=lag_labels, columns=list(states)

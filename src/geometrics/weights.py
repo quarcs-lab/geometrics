@@ -22,7 +22,11 @@ import plotly.graph_objects as go
 from geometrics._geo import ensure_metric_crs, resolve_gdf_entity
 from geometrics._theme import apply_default_layout, color_for
 from geometrics._types import ConnectivityMapResult
-from geometrics._validation import GeometricsWarning, ensure_geodataframe
+from geometrics._validation import (
+    GeometricsWarning,
+    ensure_geodataframe,
+    find_stack_level,
+)
 
 if TYPE_CHECKING:
     import geopandas as gpd
@@ -181,7 +185,7 @@ def make_weights(
                     f"neighbor (islands: {islands_attached[:5]}) — attached each to "
                     "its nearest neighbor",
                     GeometricsWarning,
-                    stacklevel=2,
+                    stacklevel=find_stack_level(),
                 )
                 w = _attach(w, _knn_weights(gdf, 1, ids, crs), silence_warnings=True)
             else:
@@ -189,7 +193,7 @@ def make_weights(
                     f"make_weights: {len(w.islands)} unit(s) have no {method} "
                     f"neighbor and were left as islands: {list(w.islands)[:5]}",
                     GeometricsWarning,
-                    stacklevel=2,
+                    stacklevel=find_stack_level(),
                 )
     elif method == "knn":
         if not 1 <= k < n:
@@ -218,7 +222,7 @@ def make_weights(
                 f"{len(w.islands)} unit(s) with no neighbor: {list(w.islands)[:5]} — "
                 "increase threshold= or leave it None",
                 GeometricsWarning,
-                stacklevel=2,
+                stacklevel=find_stack_level(),
             )
 
     if row_standardize:
@@ -269,7 +273,7 @@ def _default_weights(
         f"{prefix}no spatial weights supplied — defaulting to "
         f"{w.geometrics_meta['spec']}; pass w=make_weights(...) to control this",
         GeometricsWarning,
-        stacklevel=3,
+        stacklevel=find_stack_level(),
     )
     return w
 

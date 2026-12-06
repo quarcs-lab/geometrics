@@ -26,6 +26,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -171,7 +172,9 @@ def explore_choropleth_map(
     notes: list[str] = []
     if animate and period is not None:
         message = "period= is ignored when animate=True (all periods are drawn)"
-        warnings.warn(f"{_FUNC}: {message}", GeometricsWarning, stacklevel=2)
+        warnings.warn(
+            f"{_FUNC}: {message}", GeometricsWarning, stacklevel=find_stack_level()
+        )
         notes.append(message)
         period = None
 
@@ -219,7 +222,9 @@ def explore_choropleth_map(
         message = (
             f"period not specified — mapping the latest period ({resolved_period})"
         )
-        warnings.warn(f"{_FUNC}: {message}", GeometricsWarning, stacklevel=2)
+        warnings.warn(
+            f"{_FUNC}: {message}", GeometricsWarning, stacklevel=find_stack_level()
+        )
         notes.append(message)
 
     plotted = _wgs84_simplified(cross, gdf_entity, simplify, func=_FUNC)

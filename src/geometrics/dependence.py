@@ -48,6 +48,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 from geometrics.weights import _default_weights
 
@@ -134,7 +135,7 @@ def _note_islands(w: W, notes: list[str], *, func: str, extra: str = "") -> None
         f"weights (e.g. {_first_ids(islands)}) — their spatial lag is zero by "
         f"convention{extra}"
     )
-    warnings.warn(msg, GeometricsWarning, stacklevel=3)
+    warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
     notes.append(msg)
 
 
@@ -686,7 +687,7 @@ def explore_moran_over_time(
             f"{func}: {len(extra)} df entit(ies) not in the geometry were ignored "
             f"(e.g. {_first_ids(sorted(extra, key=str))})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     wide = sub.pivot(index=entity, columns=time, values=var).reindex(index=gdf_ids)
@@ -697,7 +698,7 @@ def explore_moran_over_time(
             f"{func}: dropped {len(empty)} period(s) with no {var!r} data "
             f"({_first_ids(empty)})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
         periods = [p for p in periods if p not in set(empty)]
     if not periods:
@@ -713,7 +714,7 @@ def explore_moran_over_time(
             f"{var!r} data across all {len(periods)} period(s) — the same entity "
             "set (and weights) is reused for every period"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if len(complete) < 3:
         raise ValueError(
@@ -765,7 +766,7 @@ def explore_moran_over_time(
             f"{func}: skipped {len(skipped)} period(s) where {var!r} has zero "
             f"variance ({_first_ids(skipped)})"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if not rows:
         raise ValueError(

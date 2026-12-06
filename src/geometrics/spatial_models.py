@@ -53,6 +53,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 from geometrics.weights import _default_weights, make_weights
 
@@ -203,7 +204,7 @@ def _design_matrix(
                 f"{func}: fixed_effects column {fixed_effects!r} has a single level "
                 "— no dummies were added"
             )
-            warnings.warn(msg, GeometricsWarning, stacklevel=4)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
         else:
             x_df = pd.concat([x_df, dummies.reset_index(drop=True)], axis=1)
@@ -286,7 +287,7 @@ def _slx_design(
         f"{func}: dropped the collinear spatial lag(s) of {dropped} from the "
         f"{model} design (full-rank check)"
     )
-    warnings.warn(msg, GeometricsWarning, stacklevel=3)
+    warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
     return mask, list(mask), [msg]
 
 

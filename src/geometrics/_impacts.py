@@ -436,7 +436,7 @@ def mc_impacts(
     )
     r_draws = draws[:, i_rho]
     if method == "exact":
-        from geometrics._validation import GeometricsWarning
+        from geometrics._validation import GeometricsWarning, find_stack_level
 
         radius = np.max(np.abs(np.linalg.eigvals(w_dense)))
         # ML_Lag searches rho in (-1, 1); also enforce stability for non-normalized W.
@@ -454,13 +454,13 @@ def mc_impacts(
                 "withholding SDM impact standard errors because inference near "
                 "the spatial stability boundary is unreliable",
                 GeometricsWarning,
-                stacklevel=3,
+                stacklevel=find_stack_level(),
             )
         elif retained < n_draws:
             warnings.warn(
                 f"mc_impacts: retained {retained}/{n_draws} stable draws for SDM impacts",
                 GeometricsWarning,
-                stacklevel=3,
+                stacklevel=find_stack_level(),
             )
         draws = draws[keep] if report_se else draws[:0]
         r_draws = draws[:, i_rho]

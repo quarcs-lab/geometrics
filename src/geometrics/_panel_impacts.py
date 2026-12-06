@@ -177,14 +177,14 @@ def panel_impacts(
         if len(all_draws) < nsim:
             import warnings
 
-            from geometrics._validation import GeometricsWarning
+            from geometrics._validation import GeometricsWarning, find_stack_level
 
             warnings.warn(
                 f"only {len(all_draws)} of {nsim} Monte-Carlo draws fell inside the "
                 "stationary region; the impact standard errors rest on those draws"
                 + (" (none: use vceeffects='dm')" if len(all_draws) < 2 else ""),
                 GeometricsWarning,
-                stacklevel=3,
+                stacklevel=find_stack_level(),
             )
         if len(all_draws) < 2:
             se = np.full(point.shape, np.nan)

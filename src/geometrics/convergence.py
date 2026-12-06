@@ -63,6 +63,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -282,7 +283,7 @@ def growth_cross_section(
             f"growth_cross_section: found {n_dup} duplicate ({entity!r}, {time!r}) "
             "row(s); the first non-missing value of each is used",
             GeometricsWarning,
-            stacklevel=2,
+            stacklevel=find_stack_level(),
         )
 
     cs, _horizon, _t0, _t1 = _cross_section(
@@ -751,7 +752,7 @@ def analyze_beta_convergence(
             f"{func}: found {n_dup} duplicate ({entity!r}, {time!r}) row(s); the "
             "first non-missing value of each is used"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     cs, horizon, t0, t1 = _cross_section(
@@ -765,7 +766,7 @@ def analyze_beta_convergence(
             f"{func}: dropped {n_before - len(data)} of {n_before} unit(s) with "
             f"missing or nonfinite values in {need}"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     # --- geometry / weights alignment (spatial models, or OLS with a map) ----------
@@ -784,7 +785,7 @@ def analyze_beta_convergence(
             )
         if not spatial and w is not None:
             msg = f"{func}: w is ignored for model='ols'"
-            warnings.warn(msg, GeometricsWarning, stacklevel=2)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
             w = None
         aligned, w_used, info = _align_cross_section(
@@ -1428,7 +1429,7 @@ def analyze_sigma_convergence(
             f"{func}: found duplicate ({entity!r}, {time!r}) rows; kept the first of "
             f"each ({before - len(work)} dropped)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     if bool((work[var] <= 0.0).any()):
@@ -1470,7 +1471,7 @@ def analyze_sigma_convergence(
             f"{func}: log {var!r} has negative values (units below 1 in levels); the "
             "Gini index is undefined on them and was set to NaN"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     means = tab["mean"].to_numpy(dtype=float)
     max_abs = float(np.max(np.abs(means)))
@@ -1480,7 +1481,7 @@ def analyze_sigma_convergence(
             f"{func}: a period mean of log {var!r} is not strictly positive; the "
             "coefficient of variation is undefined and was set to NaN"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     trends = {m: _dispersion_trend(tab, m, time, vcov) for m in _SIGMA_MEASURES}

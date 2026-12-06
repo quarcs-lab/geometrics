@@ -36,6 +36,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ def _complete_cases(
             f"{func}: dropped {n_dropped} of {n_before} row(s) ({pct:.0%}) with "
             f"missing values in {cols}"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     return out
 
@@ -525,7 +526,7 @@ def explore_spacetime_heatmap(
             f"{_FUNC_HEAT}: kept the first of {int(dup.sum())} duplicate "
             f"({entity!r}, {time!r}) row(s)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if sub.empty:
         raise ValueError(f"{_FUNC_HEAT}: no complete observations of {var!r}")
@@ -539,7 +540,7 @@ def explore_spacetime_heatmap(
             f"{_FUNC_HEAT}: the panel is unbalanced — {n_gaps} missing cell(s) are "
             "left blank in the heatmap"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     if relative:
@@ -669,7 +670,7 @@ def _geographic_order(
             f"gdf.{gdf_entity} (e.g. {examples}) — they cannot be ordered "
             "geographically"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
         keyed = keyed.loc[~unmatched]
     key, ascending = ("_gm_y", False) if sort_by == "north_south" else ("_gm_x", True)

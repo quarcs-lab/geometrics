@@ -52,6 +52,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 from geometrics.spatial_models import (
     _STARS_NOTE,
@@ -703,7 +704,7 @@ def analyze_spatial_panel_model(
             f"({_period_span(periods)}) comes from sorting the labels — check that "
             "consecutive labels are consecutive periods"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if vce == "dkraay" and info["spacing"] == "unequal":
         msg = (
@@ -711,11 +712,11 @@ def analyze_spatial_panel_model(
             f"({_period_span(periods)}); Driscoll-Kraay lags count positions, not "
             "elapsed time"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if dkraay_lags is not None and vce != "dkraay":
         msg = f"{func}: dkraay_lags is ignored unless vce='dkraay'"
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     y = panel[outcome].to_numpy(dtype=float).reshape(n_t, n_units)
@@ -755,7 +756,7 @@ def analyze_spatial_panel_model(
             f"{func}: the spatial parameter(s) sit at the boundary of the stationary "
             "interval — the likelihood may not have a proper maximum"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
     if fit.unit_root:
         adjusted = (
@@ -768,7 +769,7 @@ def analyze_spatial_panel_model(
             "above 1 - 1/n (near-unit-root / spatially cointegrated case); "
             f"{adjusted}long-run impacts may be unreliable"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     if dlag:
@@ -782,7 +783,7 @@ def analyze_spatial_panel_model(
                 f"eigenvalue modulus of (I - rho W)^-1 (tau I + psi W) = {modulus:.3f} "
                 ">= 1) — long-run impacts are not meaningful"
             )
-            warnings.warn(msg, GeometricsWarning, stacklevel=2)
+            warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
             notes.append(msg)
 
     labels = dict(zip(regressors, resolve_labels(df, regressors), strict=True))

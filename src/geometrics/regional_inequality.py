@@ -42,6 +42,7 @@ from geometrics._validation import (
     GeometricsWarning,
     ensure_dataframe,
     ensure_geodataframe,
+    find_stack_level,
 )
 from geometrics.weights import _default_weights, _describe_w
 
@@ -185,7 +186,7 @@ def _drop_var_missing(
             f"{func}: dropped {n_missing} of {len(work)} row(s) with missing values "
             f"in {cols} (complete cases per period)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=3)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
         work = work.dropna(subset=cols)
     return work
@@ -548,7 +549,7 @@ def analyze_inequality_over_time(
             f"{func}: the panel is unbalanced — {len(union - common)} of "
             f"{len(union)} unit(s) are missing in some period(s)"
         )
-        warnings.warn(msg, GeometricsWarning, stacklevel=2)
+        warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
         notes.append(msg)
 
     spatial = gdf is not None
@@ -579,7 +580,7 @@ def analyze_inequality_over_time(
                     f"{func}: {len(unmatched)} unit(s) not in the geometry were "
                     f"dropped (e.g. {_first_ids(sorted(unmatched, key=str))})"
                 )
-                warnings.warn(msg, GeometricsWarning, stacklevel=2)
+                warnings.warn(msg, GeometricsWarning, stacklevel=find_stack_level())
                 notes.append(msg)
                 keep &= gdf_ids
             if gdf_ids - keep:
