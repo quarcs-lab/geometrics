@@ -31,7 +31,9 @@ discipline: the habit should transfer to real data, where no truth is planted.
 
 ## Stage 1 — Read a real result in plain language
 
-Any result can explain itself. A quick β-convergence on the Bolivia provinces:
+Any result can explain itself. A quick β-convergence on the India districts — the
+growth of nighttime lights per person between 1996 and 2010 on its initial level, the
+unconditional regression of Mendez, Kabiraj & Li (2026):
 
 ```{python}
 import warnings
@@ -41,10 +43,10 @@ warnings.filterwarnings("ignore")
 import geometrics as gm
 from IPython.display import Markdown, display
 
-gdf, df, df_dict = gm.data.load_bolivia()
+gdf, df, df_dict = gm.data.load_india()
 df = gm.set_labels(df, df_dict, set_panel=True)
 
-res = gm.analyze_beta_convergence(df, "gdppc", model="ols")
+res = gm.analyze_beta_convergence(df, "ntl_pc", model="ols")
 display(Markdown(res.interpret()))
 ```
 
@@ -118,8 +120,10 @@ display(Markdown(spill.interpret()))
 
 ## Stage 6 — Sandbox: convergence at a known speed
 
-Plant a 2% convergence rate; the growth-on-initial regression should hand it back —
-slope, speed, and half-life:
+Stage 1's real regression found a slope of −0.020 for the India districts — a speed
+of 2.3% a year and a half-life of about 30 years — but there the truth is unknown.
+Plant a 2% convergence rate instead; the growth-on-initial regression should hand it
+back — slope, speed, and half-life:
 
 ```{python}
 beta = gm.learn_beta_convergence(convergence_rate=0.02)
@@ -167,5 +171,6 @@ browser — no install needed:
 ## Where next
 
 - [Explore](explore.qmd) — apply the ESDA ideas to the India panel
-- [Analyze](analyze.qmd) — the estimators these sandboxes demystify, on Bolivia
+- [Analyze](analyze.qmd) — the estimators these sandboxes demystify, on India and
+  Bolivia
 - [API reference](reference/index.qmd) — every knob of every sandbox

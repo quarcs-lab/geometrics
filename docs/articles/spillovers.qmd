@@ -103,7 +103,12 @@ the last word on which superset to estimate.
 `analyze_spatial_model` aligns the cross-section to the geometry and weights,
 estimates by maximum likelihood, and computes the LeSage-Pace impact
 decomposition from `betas` + `vm` with Monte-Carlo standard errors
-(`n_draws`; the result records how many were used):
+(`n_draws`; the result records how many were used). The split is exact
+(`impact_method="exact"`, the default): the direct effect averages the diagonal of
+the impact matrix $(I - \rho W)^{-1}(\beta I + \gamma W)$, so it includes the
+feedback through the spatially lagged regressor. `impact_method="legacy"` keeps the
+approximation of geometrics 0.2.3 and earlier, which credits all of $\gamma$ to the
+indirect effect; the total is the same either way.
 
 ```{python}
 sdm = gm.analyze_spatial_model(
@@ -134,11 +139,14 @@ display(Markdown(sdm.interpret()))
 ```
 
 The convergence reading: dimmer districts grow faster (**direct impact
-−0.026**), and the **total impact of −0.022** — the number that maps to the
-speed of convergence — folds in the spillover that arrives through the
-neighborhood. This is the machinery behind
+−0.021**), the spillover of the initial level is close to zero and imprecise
+(**indirect −0.001**), and the **total impact of −0.022** — the number that maps
+to the speed of convergence — is the paper's Table 2, Model 1 estimate. The
+spatial action of this model is in $\rho$: neighbors' growth moves together,
+even though their initial luminosity adds little. This is the machinery behind
 `analyze_beta_convergence(..., model="sdm")` in the
-[Analyze page](../analyze.qmd).
+[Analyze page](../analyze.qmd); the [convergence article](convergence.qmd)
+adds the paper's controls, under which the indirect effect becomes sizable.
 
 ## SLX for contrast: local spillovers only
 
@@ -159,13 +167,13 @@ slx = gm.analyze_spatial_model(
 slx.impacts.round(4)
 ```
 
-The contrast is instructive: without the $\rho W y$ channel, the estimated
-spillover of initial luminosity is small and statistically indistinguishable
-from zero, and the model has no way to represent growth diffusing between
-neighbors. The SDM attributed most of the spatial action to the global
-feedback loop — exactly the channel SLX rules out by construction. AIC
-comparisons across `sdm.aic` and `slx.aic` (same sample, same W) make the same
-point.
+The contrast is instructive. Both models find the spillover of initial
+luminosity small and statistically indistinguishable from zero, but without the
+$\rho W y$ channel SLX has no way to represent growth moving together across
+neighbors — the strong co-movement that the SDM's $\rho \approx 0.8$ captures,
+and exactly the channel SLX rules out by construction. AIC comparisons across
+`sdm.aic` and `slx.aic` (same sample, same W) make the same point: about −2292
+against −1944.
 
 ## Is the result an artifact of the weights?
 
@@ -173,7 +181,8 @@ Every impact above is conditional on the 6-nearest-neighbor W.
 `analyze_spatial_model_by_weights` re-estimates the same model under
 alternative specifications and compares the focal covariate's
 direct/indirect/total impacts against a baseline — the source paper's
-notebook-c07 robustness check:
+robustness check (its Table 4 runs it on the conditional model under seven
+matrices; see the [India case study](india-case-study.qmd)):
 
 ```{python}
 alt = {

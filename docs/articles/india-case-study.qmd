@@ -14,11 +14,13 @@ subtitle: "Regional growth, convergence, and spatial spillovers — a reproducib
 ```
 
 This article replicates and extends the analysis of *"Regional growth, convergence,
-and spatial spillovers in India"*
-([Mendez, Kabiraj & Li](https://github.com/quarcs-lab/project2025s-py); building on
-Chanda & Kabiraj 2020, *World Development*): 520 Indian districts observed by
+and spatial spillovers in India: A reproducible view from outer space"*
+([Mendez, Kabiraj & Li, 2026](https://github.com/quarcs-lab/project2025s-py); building
+on Chanda & Kabiraj 2020, *World Development*): 520 Indian districts observed by
 radiance-calibrated DMSP-OLS **nighttime lights** between 1996 and 2010, used as a
-satellite proxy for economic activity.
+satellite proxy for economic activity. Every published convergence result is
+reproduced from the shipped data: Fig. 2, Tables 2, 3 and 4, and the σ-convergence
+result.
 
 Three questions organize everything:
 
@@ -30,6 +32,8 @@ Three questions organize everything:
 import warnings
 
 warnings.filterwarnings("ignore")
+
+import numpy as np
 
 import geometrics as gm
 from IPython.display import Markdown, display
@@ -88,65 +92,62 @@ growth_lisa.fig
 
 ## Convergence: OLS vs the spatial Durbin model
 
-The paper's dependent variable is the **per-capita** luminosity growth rate
-1996-2010, shipped verbatim by `load_india()` (an honest per-capita *panel* is
-impossible — district population exists only for 1996 and 2001 — so the paper's
-pre-computed columns are carried unchanged). To run the paper's exact cross-section
-through the panel API, rebuild a two-period panel whose growth reproduces the paper's
-dependent variable identically:
+The paper's dependent variable is the annualized growth of luminosity **per person**
+between 1996 and 2010 (T = 14 years), and `load_india()` carries the series as
+`ntl_pc`: the paper's 1996 value and the 2010 value its growth rate implies. District
+population is not available for the other satellite years, so `ntl_pc` is missing
+there, and `growth_cross_section` reproduces the paper's dependent variable exactly.
+The unconditional regression is the paper's Fig. 2, with the outlying districts it
+names:
 
 ```{python}
-import numpy as np
-import pandas as pd
+ols = gm.analyze_beta_convergence(
+    df, "ntl_pc", label=["Bharuch", "Chamoli", "Rudraprayag"]
+)
+print(f"slope {ols.beta_total:.3f}, R2 {ols.r2:.2f}: speed {ols.speed:.1%} a year, "
+      f"half-life {ols.half_life:.0f} years")
+ols.fig
+```
 
-HORIZON = 14  # 1996 -> 2010
-base = df.query("year == 1996")[
-    ["statedist", "state", "district", "ntl_pc_1996", "growth_ntl_pc_9610"]
+The paper's Table 2 estimates four specifications — the 16 geographic and
+socioeconomic controls on or off, state fixed effects on or off — by OLS and by the
+spatial Durbin model, whose total effect gives the speeds and half-lives of Table 3.
+`compare_beta_convergence` stacks the four fits (each keeps its OLS baseline) into the
+published layout:
+
+```{python}
+controls = [
+    v for v in df_dict.loc[df_dict["role"] == "covariate", "var_name"]
+    if v != "log_ntl_pc_1996"
 ]
-paper_panel = pd.concat(
-    [
-        base.assign(year=1996, ntl_pc=base["ntl_pc_1996"]),
-        base.assign(
-            year=2010,
-            ntl_pc=base["ntl_pc_1996"]
-            * np.exp(HORIZON * base["growth_ntl_pc_9610"]),
-        ),
-    ],
-    ignore_index=True,
-)
-paper_panel = gm.set_panel(paper_panel, entity="statedist", time="year")
+specs = {
+    "Model 1": (None, None),
+    "Model 2": (None, "state"),
+    "Model 3": (controls, None),
+    "Model 4": (controls, "state"),
+}
+fits = {
+    name: gm.analyze_beta_convergence(
+        df, "ntl_pc", x, model="sdm", gdf=gdf, w=w, fixed_effects=fe
+    )
+    for name, (x, fe) in specs.items()
+}
+table = gm.compare_beta_convergence(fits)
+table.gt
 ```
 
-Unconditional convergence, first ignoring space, then with the SDM (the paper's
-Table 1, Model 1):
+The headline finding: **once districts are compared with similar ones, spatial
+spillovers raise the estimated speed of convergence**. In the preferred Model 4 the
+total effect is −0.037 against −0.025 in OLS: 5.2% a year instead of 3.0%, a
+half-life of 13 years instead of 23. Part of every district's catch-up is associated
+with its neighborhood — the indirect effect — which OLS attributes to nothing.
 
 ```{python}
-ols = gm.analyze_beta_convergence(paper_panel, "ntl_pc", model="ols")
-sdm = gm.analyze_beta_convergence(
-    paper_panel, "ntl_pc", model="sdm", gdf=gdf, w=w, n_draws=5000
-)
-
-summary = pd.DataFrame(
-    {
-        "OLS": [ols.beta_total, np.nan, ols.beta_total, ols.speed, ols.half_life],
-        "SDM": [sdm.beta_direct, sdm.beta_indirect, sdm.beta_total,
-                sdm.speed, sdm.half_life],
-    },
-    index=["direct", "indirect", "total", "speed (per yr)", "half-life (yr)"],
-).round(4)
-summary
-```
-
-The headline finding: **spatial spillovers raise the estimated speed of
-convergence**. Part of every district's catch-up arrives through its neighborhood —
-the indirect impact — which OLS attributes to nothing.
-
-```{python}
-sdm.fig
+table.fig
 ```
 
 ```{python}
-display(Markdown(sdm.interpret()))
+display(Markdown(fits["Model 4"].interpret()))
 ```
 
 ## Which spatial model do the data ask for?
@@ -166,27 +167,52 @@ diag.gt
 
 ## Robustness to the weights choice
 
-The paper re-estimates its preferred SDM under seven alternative weights (notebook
-c07). Here are four:
+The paper re-estimates its preferred specification (Model 4) under seven weights
+matrices: 4, 6 and 8 nearest neighbors, queen and rook contiguity (an island is
+linked to its nearest district), and inverse distance and inverse distance squared
+within the smallest distance band that gives every district a neighbor, computed in
+India's metric projection (EPSG:7755). `analyze_spatial_model_by_weights` refits the
+same model under each one; its default `impact_method="exact"` is the paper's
+LeSage-Pace split, so the table reproduces Table 4:
 
 ```{python}
-alt = {
-    "knn4": gm.make_weights(gdf, method="knn", k=4, crs=None),
-    "knn6": w,
-    "knn8": gm.make_weights(gdf, method="knn", k=8, crs=None),
-    "queen": gm.make_weights(gdf, method="queen"),
+weights = {
+    "4 nearest neighbors": gm.make_weights(gdf, method="knn", k=4, crs=None),
+    "6 nearest neighbors (base)": w,
+    "8 nearest neighbors": gm.make_weights(gdf, method="knn", k=8, crs=None),
+    "Queen contiguity": gm.make_weights(gdf, method="queen"),
+    "Rook contiguity": gm.make_weights(gdf, method="rook"),
+    "Inverse distance": gm.make_weights(
+        gdf, method="inverse_distance", power=1.0, crs="EPSG:7755"
+    ),
+    "Inverse distance squared": gm.make_weights(
+        gdf, method="inverse_distance", power=2.0, crs="EPSG:7755"
+    ),
 }
 robust = gm.analyze_spatial_model_by_weights(
     df.query("year == 1996"),
     outcome="growth_ntl_pc_9610",
-    covariates=["log_ntl_pc_1996"],
+    covariates=["log_ntl_pc_1996", *controls],
     gdf=gdf,
-    weights=alt,
-    baseline="knn6",
-    n_draws=2000,
+    weights=weights,
+    fixed_effects="state",
+    baseline="6 nearest neighbors (base)",
 )
+robust.gt
+```
+
+```{python}
 robust.fig
 ```
+
+```{python}
+display(Markdown(robust.interpret()))
+```
+
+The total effect stays between −0.032 and −0.041 under every matrix, so the faster
+conditional convergence does not hinge on one definition of "neighbor". (The same
+table also comes from seven `analyze_beta_convergence` fits stacked with
+`compare_beta_convergence(..., include_ols=False)`.)
 
 ## Local convergence: GWR
 
@@ -244,13 +270,23 @@ display(Markdown(smk.interpret()))
 
 ## Regional inequality
 
-σ-convergence and the between/within split — how much of district inequality is
-*between states*?
+The paper's σ-convergence result: the standard deviation of log luminosity per
+person across districts falls from 1.09 in 1996 to 0.95 in 2010, a 13.5% reduction.
+With two observation years, `method="endpoints"` compares them directly (the Gini and
+the coefficient of variation are measured on the levels):
 
 ```{python}
-sigma = gm.analyze_sigma_convergence(pos, "ntl_total")
+#| classes: gm-wide
+sigma = gm.analyze_sigma_convergence(df, "ntl_pc", method="endpoints")
 sigma.fig
 ```
+
+```{python}
+display(Markdown(sigma.interpret()))
+```
+
+How much of district inequality is *between states*? The Theil index splits it
+exactly, here on total luminosity across the six satellite years:
 
 ```{python}
 theil = gm.analyze_theil_decomposition(pos, "ntl_total", "state")

@@ -2,6 +2,57 @@
 title: "Changelog"
 ---
 
+## 0.2.4
+
+The β- and σ-convergence functions, their examples and the docs now reproduce the
+published results of Mendez, Kabiraj & Li (2026), *Regional growth, convergence, and
+spatial spillovers in India: A reproducible view from outer space* (REGION): its
+Fig. 2, Tables 2, 3 and 4, and its σ-convergence result, from the shipped data.
+
+### Breaking changes
+
+- `analyze_sigma_convergence` measures the Gini index and the coefficient of
+  variation on the **levels** of the variable (they were computed on its logs). The
+  standard deviation stays on the logs, the classic σ. Their values and trend slopes
+  change; they are now defined for series below 1, whose logs are negative.
+- `analyze_spatial_model` and `analyze_spatial_model_by_weights` split SDM impacts
+  exactly by default (the new `impact_method="exact"`): the direct effect includes
+  the feedback through the spatially lagged regressor, as in
+  `analyze_beta_convergence`. SDM direct and indirect effects change; totals do not.
+  SAR impacts and the analytic SLX and SDEM impacts are unchanged.
+  `impact_method="legacy"` restores the 0.2.3 split.
+
+### New
+
+- `compare_beta_convergence(results)` stacks fitted `analyze_beta_convergence`
+  results into one paper-style table (`.gt`, with OLS beside each spatial model,
+  significance stars, speed, half-life, controls, fixed effects, AIC and N), a tidy
+  frame and a dot-whisker figure of the direct, indirect and total effects.
+- `analyze_sigma_convergence(method="endpoints")` compares the first and last
+  period: the standard deviation of the log and the Gini and coefficient of
+  variation of the levels at each end, their change, and a figure with the two
+  distributions and a start-versus-end chart. The default `method="trend"` is
+  unchanged, and its error for fewer than three periods points to the endpoints
+  mode.
+- `analyze_beta_convergence(label=...)` names chosen units on the scatter, by entity
+  ID or by name. The result also records its `fixed_effects`, `start` and `end`.
+- `load_india()` adds `ntl_pc`, nighttime lights per person: the paper's 1996 value
+  and the 2010 value its growth rate implies (missing in the other years, when
+  district population is not available). Its growth cross-section is the paper's
+  dependent variable.
+- The API reference's verification notebooks for `analyze_beta_convergence`,
+  `analyze_sigma_convergence`, `compare_beta_convergence` and
+  `analyze_spatial_model_by_weights` add a "Replicate the published paper" section,
+  and the network test suite checks every published number.
+- The Analyze app's convergence page opens India on `ntl_pc` and offers the
+  endpoints comparison (chosen automatically for a two-period series).
+
+### Docs
+
+- The convergence article, the India case study, the Analyze page (β and σ stages)
+  and the reference examples of the convergence functions now run on the paper's
+  per-capita series and weights, under the accepted manuscript's table numbering.
+
 ## 0.2.3
 
 ### Removed

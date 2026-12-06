@@ -134,15 +134,20 @@ import geometrics as gm
 
 gdf, df, df_dict = gm.data.load_india()      # ID-only geometry, long panel, dictionary
 df = gm.set_labels(df, df_dict, set_panel=True)
-w = gm.make_weights(gdf, method="knn", k=6)
+w = gm.make_weights(gdf, method="knn", k=6, crs=None)  # the source paper's weights
 
 lisa = gm.explore_lisa_cluster_map(df, "log_ntl_pc_1996", gdf=gdf, w=w)
 print(lisa.interpret())                      # where the hot/cold spots are
 
-res = gm.analyze_beta_convergence(df, "ntl_total", spatial=True, gdf=gdf, w=w)
+# Lights per person, 1996-2010: the paper's Table 2, Model 1
+res = gm.analyze_beta_convergence(df, "ntl_pc", spatial=True, gdf=gdf, w=w)
 res.impacts  # direct, indirect, total, standard errors, p-values and 5% flags
 print(res.interpret())                       # catch-up, speed, spillovers
 res.fig.write_html("convergence.html")
+
+# Two observation years: compare the spread at the endpoints (SD of logs 1.09 -> 0.95)
+sigma = gm.analyze_sigma_convergence(df, "ntl_pc", method="endpoints")
+print(sigma.interpret())
 ```
 
 Omit `spatial=True` for the default nonspatial OLS. Add `controls=["my_control"]`
@@ -153,7 +158,10 @@ endpoints and weights. This keeps sample selection and the induced network from
 driving the difference. The spatial specification also accepts the explicit
 form `model="sdm", w=w`. The SDM's direct effect includes feedback from the
 spatially lagged regressor, so do not interpret the coefficient on initial
-log level alone as the direct effect.
+log level alone as the direct effect. To lay several fits side by side (OLS
+beside each spatial model, with speeds, half-lives and AIC), pass them to
+`gm.compare_beta_convergence({"Model 1": res, ...})`; its `.gt` is a
+paper-style table.
 
 
 ## Links
