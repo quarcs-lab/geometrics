@@ -68,7 +68,7 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class ChoroplethMapResult(Interpretable):
     """Result of :func:`geometrics.explore_choropleth_map`.
 
@@ -101,7 +101,7 @@ class ChoroplethMapResult(Interpretable):
         return _explain("choropleth_classification", lang=lang)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class ConnectivityMapResult(Interpretable):
     """Result of :func:`geometrics.explore_connectivity_map`.
 
@@ -135,7 +135,7 @@ class ConnectivityMapResult(Interpretable):
         return _explain("spatial_weights", lang=lang)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class MoranPlotResult(Interpretable):
     """Result of :func:`geometrics.explore_moran_plot`.
 
@@ -186,7 +186,7 @@ class MoranPlotResult(Interpretable):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class LisaClusterMapResult(Interpretable):
     """Result of :func:`geometrics.explore_lisa_cluster_map`.
 
@@ -230,7 +230,7 @@ class LisaClusterMapResult(Interpretable):
         return self.df
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class MoranOverTimeResult(Interpretable):
     """Result of :func:`geometrics.explore_moran_over_time`.
 
@@ -257,7 +257,7 @@ class MoranOverTimeResult(Interpretable):
         return _explain("spatial_autocorrelation", lang=lang)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class DistributionOverTimeResult(Interpretable):
     """Result of :func:`geometrics.explore_distribution_over_time`.
 
@@ -285,7 +285,7 @@ class DistributionOverTimeResult(Interpretable):
         return _explain("distribution_dynamics", lang=lang)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpacetimeHeatmapResult(Interpretable):
     """Result of :func:`geometrics.explore_spacetime_heatmap`.
 
@@ -317,7 +317,7 @@ class SpacetimeHeatmapResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class BetaConvergenceResult(Interpretable):
     """Result of :func:`geometrics.analyze_beta_convergence`.
 
@@ -406,7 +406,7 @@ class BetaConvergenceResult(Interpretable):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SigmaConvergenceResult(Interpretable):
     """Result of :func:`geometrics.analyze_sigma_convergence`.
 
@@ -460,7 +460,7 @@ class SigmaConvergenceResult(Interpretable):
         return self.summary
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class ConvergenceClubsResult(Interpretable):
     """Result of :func:`geometrics.analyze_convergence_clubs`.
 
@@ -523,7 +523,7 @@ class ConvergenceClubsResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpatialModelResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_model`.
 
@@ -597,7 +597,7 @@ class SpatialModelResult(Interpretable):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpatialDiagnosticsResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_diagnostics`.
 
@@ -632,7 +632,7 @@ class SpatialDiagnosticsResult(Interpretable):
         return self.df
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class WeightsRobustnessResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_model_by_weights`.
 
@@ -665,7 +665,7 @@ class WeightsRobustnessResult(Interpretable):
         return self.df
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpatialPanelModelResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_panel_model`.
 
@@ -778,7 +778,7 @@ class SpatialPanelModelResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class MarkovTransitionsResult(Interpretable):
     """Result of :func:`geometrics.analyze_markov_transitions`.
 
@@ -824,7 +824,7 @@ class MarkovTransitionsResult(Interpretable):
         return long[["state_from", "state_to", "probability"]]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SpatialMarkovResult(Interpretable):
     """Result of :func:`geometrics.analyze_spatial_markov`.
 
@@ -870,7 +870,7 @@ class SpatialMarkovResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class InequalityOverTimeResult(Interpretable):
     """Result of :func:`geometrics.analyze_inequality_over_time`.
 
@@ -907,7 +907,7 @@ class InequalityOverTimeResult(Interpretable):
         return self.summary
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class TheilDecompositionResult(Interpretable):
     """Result of :func:`geometrics.analyze_theil_decomposition`.
 
@@ -945,7 +945,7 @@ class TheilDecompositionResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class GWRResult(Interpretable):
     """Result of :func:`geometrics.analyze_gwr`.
 
@@ -1008,7 +1008,7 @@ class GWRResult(Interpretable):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class MGWRResult(Interpretable):
     """Result of :func:`geometrics.analyze_mgwr`.
 
@@ -1055,7 +1055,7 @@ class MGWRResult(Interpretable):
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class SandboxResult(Interpretable):
     """Result of a ``geometrics.learn_*`` teaching sandbox.
 
