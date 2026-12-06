@@ -5,7 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 from geometrics.streamlit_app._common import compute, show_result
-from geometrics.streamlit_app._data import Active, run_cached
+from geometrics.streamlit_app._data import Active, convergence_var, run_cached
 from geometrics.streamlit_app._pages_explore import (
     _pick_level_var,
     _pick_var,
@@ -53,7 +53,12 @@ def page_convergence(active: Active) -> None:
     st.header("Convergence")
     c1, c2 = st.columns([2, 1])
     with c1:
-        var = _pick_level_var(active, key="conv_var", help=_LEVEL_HELP)
+        var = _pick_level_var(
+            active,
+            key="conv_var",
+            help=_LEVEL_HELP,
+            prefer=convergence_var(active.name),
+        )
     with c2:
         model = st.selectbox(
             "β model", _BETA_MODELS, key="conv_model", help="Spatial variants add W."
@@ -82,7 +87,24 @@ def page_convergence(active: Active) -> None:
     st.subheader("σ-convergence — is the gap actually narrowing?")
     import geometrics as gm
 
-    sigma = compute(lambda: gm.analyze_sigma_convergence(df, var))
+    n_periods = int(df.dropna(subset=[var])[active.time].nunique())
+    method = st.radio(
+        "Compare",
+        ("trend", "endpoints"),
+        index=1 if n_periods < 3 else 0,
+        key=f"conv_sigma_method_{var}",
+        horizontal=True,
+        format_func=lambda m: {
+            "trend": "Trend over all periods",
+            "endpoints": "First vs last period",
+        }[m],
+        help=(
+            "The trend fits ln(dispersion) on time and needs 3+ periods; the endpoint "
+            "comparison contrasts the first and last period (the only option for a "
+            "series observed twice, such as India's per-capita lights)."
+        ),
+    )
+    sigma = compute(lambda: gm.analyze_sigma_convergence(df, var, method=method))
     if sigma is not None:
         show_result(sigma, show_gt=True)
 

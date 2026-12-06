@@ -448,6 +448,52 @@ def test_page_convergence_leaves_out_units_that_are_ever_nonpositive(monkeypatch
     assert not at.error
 
 
+def _toy_with_two_period_series():
+    """The toy panel plus a level observed only in the first and last year (like ntl_pc)."""
+    import numpy as np
+
+    import geometrics as gm
+
+    gdf, df, _ = _toy_loader()
+    df["pc"] = np.where(df["year"].isin([2000, 2005]), df["gdppc"] / 10.0, np.nan)
+    df_dict = gm.build_data_dict(df, entity="unit", time="year")
+    df_dict.loc[df_dict["var_name"] == "gdppc", "role"] = "outcome"
+    return gdf, df, df_dict
+
+
+def test_page_convergence_prefers_the_dataset_variable_and_endpoints(monkeypatch):
+    pc = "Toy — two-period series (test)"
+    monkeypatch.setitem(
+        _data.DATASETS,
+        pc,
+        {"loader": _toy_with_two_period_series, "note": "", "convergence_var": "pc"},
+    )
+    at = _page_app("a.page_convergence", dataset=pc).run()
+    assert not at.exception
+    assert at.selectbox(key="conv_var").value == "pc"
+    radio = at.radio(key="conv_sigma_method_pc")
+    assert radio.value == "endpoints"  # two periods: the trend is impossible
+    assert len(at.get("plotly_chart")) >= 2
+    assert not at.error
+    # switching variables back to the six-period level re-enables the trend
+    at.selectbox(key="conv_var").set_value("gdppc").run()
+    assert at.radio(key="conv_sigma_method_gdppc").value == "trend"
+    assert not at.exception
+
+
+def test_generic_default_skips_partially_observed_series(monkeypatch):
+    from geometrics.streamlit_app._pages_explore import _level_choices
+
+    pc = "Toy — two-period series (test)"
+    monkeypatch.setitem(
+        _data.DATASETS, pc, {"loader": _toy_with_two_period_series, "note": ""}
+    )
+    active = _active(pc)
+    choices, default = _level_choices(active)
+    assert "pc" in choices and default == "gdppc"
+    assert _level_choices(active, "pc")[1] == "pc"
+
+
 def _toy_named_with_a_zero():
     import geometrics as gm
 
