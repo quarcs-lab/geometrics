@@ -34,9 +34,9 @@ BUTTONS = {
 }
 REPO = "quarcs-lab/geometrics"
 SITE = "https://quarcs-lab.github.io/geometrics"
-# Tested package revision: the v0.2.2 release commit (dark theme, LISA adjust/panels).
+# Tested package revision: the v0.2.2 merge commit (dark theme, LISA adjust/panels).
 # Update the pin and execute the reference notebooks when their examples change API.
-PACKAGE_REF = "3e8aa56f45e5ddce8858bbb48dae6537906f327c"
+PACKAGE_REF = "796b3c390a3a18d96c82ef289979f6f796b09209"
 OPENING = "<!-- geometrics-reference-colab -->"
 CLOSING = "<!-- /geometrics-reference-colab -->"
 EXAMPLE_OPENING = "<!-- geometrics-reference-example -->"
