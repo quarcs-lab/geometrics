@@ -10,7 +10,11 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from geometrics.pedagogy._format import fmt_num, significance_phrase
+from geometrics.pedagogy._format import (
+    effects_significance_sentence,
+    fmt_num,
+    significance_phrase,
+)
 from geometrics.pedagogy._interpret._shared import _ASSOC_NOTE
 
 __all__ = ["interpret_spatial_panel_model"]
@@ -63,8 +67,9 @@ def interpret_spatial_panel_model(result: Any, *, lang: str = "en") -> str:
     result
         A spatial-panel result exposing ``df`` (equation/term/estimate/se/z/p),
         ``model``, ``fe_type``, ``leeyu``, ``dlag``, ``rho``, ``lam``, ``tau``, ``psi``,
-        ``n_units``, ``n_periods``, ``outcome``, ``w_spec``, ``r2_within`` and the
-        optional ``impacts`` and ``wald`` frames.
+        ``n_units``, ``n_periods``, ``outcome``, ``w_spec``, ``r2_within``, the
+        optional ``impacts`` and ``wald`` frames and ``alpha``, the significance level
+        of the impacts' significance sentence (default 0.05).
     lang
         Language code (only ``"en"`` is shipped).
 
@@ -144,6 +149,7 @@ def interpret_spatial_panel_model(result: Any, *, lang: str = "en") -> str:
         )
 
     if impacts is not None and len(impacts):
+        alpha = float(getattr(result, "alpha", 0.05))
         for _, row in impacts.head(_MAX_IMPACT_ROWS).iterrows():
             horizon = _HORIZON_PHRASES.get(str(row.get("horizon", "static")), "")
             total = float(row["total"])
@@ -155,6 +161,17 @@ def interpret_spatial_panel_model(result: Any, *, lang: str = "en") -> str:
                 f"association of **{fmt_num(total)}** "
                 f"({significance_phrase(_z_p(total, float(row['se_total'])))})."
             )
+            effects = effects_significance_sentence(
+                [
+                    (key, float(row[key]), float(row[f"se_{key}"]))
+                    for key in ("direct", "indirect", "total")
+                ],
+                alpha,
+                noun="impact",
+                context=f"**{row['term']}**{horizon}",
+            )
+            if effects:
+                lines.append(effects)
         if len(impacts) > _MAX_IMPACT_ROWS:
             lines.append(
                 f"(The remaining {len(impacts) - _MAX_IMPACT_ROWS} impact row(s) are "

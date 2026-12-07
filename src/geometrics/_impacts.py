@@ -45,6 +45,9 @@ __all__ = [
     "mc_impacts",
     "analytic_slx_impacts",
     "stars",
+    "check_alpha",
+    "critical_z",
+    "ci_label",
 ]
 
 #: Prefix spreg 1.9 puts on spatially lagged regressor names when ``slx_lags=1``.
@@ -609,3 +612,51 @@ def stars(est: float, se: float) -> str:
     z = abs(est / se)
     p = 2 * (1 - 0.5 * (1 + math.erf(z / math.sqrt(2))))
     return "***" if p < 0.01 else "**" if p < 0.05 else "*" if p < 0.10 else ""
+
+
+def check_alpha(alpha: Any, func: str) -> float:
+    """Validate a significance level and return it as a float.
+
+    Parameters
+    ----------
+    alpha
+        The significance level of an interval: the figure draws a ``1 - alpha``
+        interval.
+    func
+        Name of the calling public function, for the error message.
+
+    Returns
+    -------
+    float
+        ``alpha`` as a float.
+
+    Raises
+    ------
+    ValueError
+        If ``alpha`` is a bool, not a real number, or not strictly between 0 and 1.
+    """
+    ok = isinstance(alpha, (int, float, np.integer, np.floating)) and not isinstance(
+        alpha, (bool, np.bool_)
+    )
+    if not ok or not 0.0 < float(alpha) < 1.0:
+        raise ValueError(
+            f"{func}: alpha must be a number strictly between 0 and 1, got {alpha!r}"
+        )
+    return float(alpha)
+
+
+def critical_z(alpha: float) -> float:
+    """Return the two-sided normal critical value ``z`` for a ``1 - alpha`` interval.
+
+    ``critical_z(0.05)`` is 1.959964 (the 95% interval), ``critical_z(0.10)`` is
+    1.644854 (90%) and ``critical_z(0.01)`` is 2.575829 (99%).
+    """
+    from scipy.stats import norm
+
+    return float(norm.ppf(1.0 - float(alpha) / 2.0))
+
+
+def ci_label(alpha: float) -> str:
+    """Return the confidence level of a ``1 - alpha`` interval, e.g. ``"90%"``."""
+    level = round(100.0 * (1.0 - float(alpha)), 6)
+    return f"{level:g}%"

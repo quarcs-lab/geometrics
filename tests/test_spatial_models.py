@@ -590,3 +590,91 @@ def test_by_weights_records_impact_method(
     assert legacy.impact_method == "legacy"
     # totals agree, the direct/indirect split moves
     assert np.allclose(legacy.df["total"], robustness_result.df["total"], atol=1e-10)
+
+
+# ---------------------------------------------------------------------------
+# alpha=: the significance level of the robustness figure and reading
+# ---------------------------------------------------------------------------
+
+
+def test_by_weights_alpha_sets_whiskers_hover_and_subtitle(
+    robustness_result, sar_field, grid_gdf, two_weights
+):
+    from geometrics._impacts import critical_z
+
+    assert robustness_result.alpha == 0.05
+    ninety = analyze_spatial_model_by_weights(
+        sar_field,
+        "y",
+        ["x1", "x2"],
+        gdf=grid_gdf,
+        weights=two_weights,
+        entity="unit",
+        time="year",
+        n_draws=N_DRAWS,
+        alpha=0.10,
+    )
+    assert ninety.alpha == 0.10
+    # same draws (same seed), so the estimates match and only the width moves
+    assert np.allclose(ninety.df["se_total"], robustness_result.df["se_total"])
+    by_name = {}
+    for trace in ninety.fig.data:
+        by_name.setdefault(trace.name, []).append(trace)
+    alt = by_name["alternative"][0]  # first facet = direct
+    se = ninety.df.loc[ninety.df["weights"] != ninety.baseline, "se_direct"]
+    assert np.allclose(alt.error_x.array, critical_z(0.10) * se.to_numpy())
+    assert all("90% CI" in t.hovertemplate for t in ninety.fig.data)
+    layout = str(ninety.fig.layout.to_plotly_json())
+    assert "90% CIs" in layout and "95%" not in layout
+    assert "95% CIs" in str(robustness_result.fig.layout.to_plotly_json())
+
+
+def test_by_weights_alpha_validation(sar_field, grid_gdf, two_weights):
+    for bad in (0, 1, -0.1, True, "0.1"):
+        with pytest.raises(ValueError, match="alpha"):
+            analyze_spatial_model_by_weights(
+                sar_field,
+                "y",
+                ["x1"],
+                gdf=grid_gdf,
+                weights=two_weights,
+                entity="unit",
+                time="year",
+                alpha=bad,
+            )
+
+
+def test_by_weights_interpret_follows_alpha(robustness_result):
+    import dataclasses as dc
+
+    from geometrics.pedagogy._format import split_by_significance
+
+    for alpha in (0.05, 0.10, 0.5):
+        res = dc.replace(robustness_result, alpha=alpha)
+        text = res.interpret()
+        level = f"{100 * (1 - alpha):g}% interval"
+        assert level in text
+        items = [
+            (str(r.weights), float(r.indirect), float(r.se_indirect))
+            for r in res.df.itertuples()
+        ]
+        sig, nsig = split_by_significance(items, alpha)
+        assert f"At the {100 * alpha:g}% level, the indirect (spillover) impact" in text
+        if sig and nsig:
+            assert f"significant under {len(sig)} of the {len(items)}" in text
+        elif sig:
+            assert f"significant under all {len(items)}" in text
+        else:
+            assert "not significant under any" in text
+
+
+def test_by_weights_zero_line_only_where_an_interval_reaches_zero(robustness_result):
+    fig = robustness_result.fig
+    zero_lines = [s for s in fig.layout.shapes if s.line.dash == "dot" and s.x0 == 0.0]
+    z = 1.959963984540054
+    expected = 0
+    for key in ("direct", "indirect", "total"):
+        lo = robustness_result.df[key] - z * robustness_result.df["se_" + key]
+        hi = robustness_result.df[key] + z * robustness_result.df["se_" + key]
+        expected += int(lo.min() <= 0.0 <= hi.max())
+    assert len(zero_lines) == expected

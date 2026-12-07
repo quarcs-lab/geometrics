@@ -37,6 +37,9 @@ from plotly.subplots import make_subplots
 from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._impacts import (
     analytic_slx_impacts,
+    check_alpha,
+    ci_label,
+    critical_z,
     full_rank_lag_mask,
     locate_terms,
     mc_impacts,
@@ -45,7 +48,13 @@ from geometrics._impacts import (
 from geometrics._labels import resolve_label, resolve_labels
 from geometrics._panel import resolve_panel
 from geometrics._roles import resolve_roles
-from geometrics._theme import apply_default_layout, color_for, style_gt, themed
+from geometrics._theme import (
+    active,
+    apply_default_layout,
+    color_for,
+    style_gt,
+    themed,
+)
 from geometrics._types import (
     SpatialDiagnosticsResult,
     SpatialModelResult,
@@ -989,8 +998,11 @@ def _robustness_fig(
     focal_label: str,
     model: str,
     title: str | None,
+    alpha: float = 0.05,
 ) -> go.Figure:
     """Build the three-facet (Direct/Indirect/Total) dot-whisker robustness figure."""
+    z = critical_z(alpha)
+    level = ci_label(alpha)
     effects = (("direct", "Direct"), ("indirect", "Indirect"), ("total", "Total"))
     fig = make_subplots(
         rows=1,
@@ -1020,18 +1032,18 @@ def _robustness_fig(
                     },
                     error_x={
                         "type": "data",
-                        "array": 1.96 * se,
+                        "array": z * se,
                         "color": color,
                         "thickness": 1.5,
                         "width": 4,
                     },
                     customdata=np.column_stack(
-                        [sub["weights"], est - 1.96 * se, est + 1.96 * se]
+                        [sub["weights"], est - z * se, est + z * se]
                     ),
                     hovertemplate=(
                         "%{customdata[0]}<br>"
                         + label
-                        + ": %{x:.4f}<br>95% CI: [%{customdata[1]:.4f}, "
+                        + f": %{{x:.4f}}<br>{level} CI: [%{{customdata[1]:.4f}}, "
                         "%{customdata[2]:.4f}]<extra></extra>"
                     ),
                     name="baseline" if base_flag else "alternative",
@@ -1051,6 +1063,22 @@ def _robustness_fig(
                 row=1,
                 col=col_idx,
             )
+        # A zero line where an interval reaches it, so significance at the chosen
+        # level reads off the figure (it is left out where it would stretch the axis).
+        est_all = frame[key].to_numpy(dtype=float)
+        se_all = frame["se_" + key].to_numpy(dtype=float)
+        lo = est_all - z * np.where(np.isfinite(se_all), se_all, 0.0)
+        hi = est_all + z * np.where(np.isfinite(se_all), se_all, 0.0)
+        ok = np.isfinite(lo) & np.isfinite(hi)
+        if ok.any() and lo[ok].min() <= 0.0 <= hi[ok].max():
+            fig.add_vline(
+                x=0.0,
+                line_dash="dot",
+                line_color=active().refline,
+                line_width=1,
+                row=1,
+                col=col_idx,
+            )
     fig.update_yaxes(
         categoryorder="array",
         categoryarray=list(reversed(list(frame["weights"]))),
@@ -1061,7 +1089,8 @@ def _robustness_fig(
         fig,
         title=title or f"Robustness of the {focal_label} impacts to the weights choice",
         subtitle=(
-            f"{_model_title(model)} model | 95% CIs | baseline = {baseline} (dashed)"
+            f"{_model_title(model)} model | {level} CIs | baseline = {baseline} "
+            "(dashed)"
         ),
         # Legend under the plot: the title is long and the three subplot titles
         # (Direct/Indirect/Total) occupy the top band, so a top legend would collide.
@@ -1072,6 +1101,8 @@ def _robustness_fig(
             "xanchor": "center",
             "x": 0.5,
         },
+        # Room for the title, the subtitle and the subplot titles without overlap.
+        margin_t=124,
         margin_b=90,
     )
     return fig
@@ -1138,6 +1169,7 @@ def analyze_spatial_model_by_weights(
     impact_method: str = "exact",
     n_draws: int = 10_000,
     seed: int | None = 12345,
+    alpha: float = 0.05,
     theme: str | None = None,
     title: str | None = None,
 ) -> WeightsRobustnessResult:
@@ -1146,8 +1178,8 @@ def analyze_spatial_model_by_weights(
     The weights-choice robustness check of the source paper (notebook c07): the same
     model is re-estimated under each spatial weights specification, and the focal
     regressor's direct/indirect/total impacts are compared across specifications in a
-    table and a three-facet dot-whisker figure (95% Monte-Carlo confidence intervals,
-    baseline highlighted with a dashed reference line).
+    table and a three-facet dot-whisker figure (``1 - alpha`` Monte-Carlo confidence
+    intervals, 95% by default, baseline highlighted with a dashed reference line).
 
     Parameters
     ----------
@@ -1190,6 +1222,11 @@ def analyze_spatial_model_by_weights(
         weights specification, so rows are reproducible individually).
     seed
         Seed for the Monte-Carlo draws.
+    alpha
+        Significance level of the figure's confidence intervals, which span
+        ``1 - alpha`` (default 0.05, a 95% interval; ``0.10`` draws 90% intervals),
+        and of the reading's interval-coverage and significance sentences. The
+        table's stars stay at the conventional 1/5/10% levels.
     theme
         ``"light"`` or ``"dark"``: the theme of this call's figures and tables.
         ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
@@ -1211,8 +1248,8 @@ def analyze_spatial_model_by_weights(
         If the outcome or a covariate is not numeric.
     ValueError
         For a model without impacts (``ols`` / ``error``), an unknown
-        ``impact_method``, an empty ``weights`` mapping, an unknown ``baseline`` or
-        ``focal``, or degenerate data.
+        ``impact_method``, an ``alpha`` not strictly between 0 and 1, an empty
+        ``weights`` mapping, an unknown ``baseline`` or ``focal``, or degenerate data.
     """
     func = "analyze_spatial_model_by_weights"
     df = ensure_dataframe(df)
@@ -1234,6 +1271,7 @@ def analyze_spatial_model_by_weights(
     impact_method = _check_impact_method(impact_method, func=func)
     if model in _MC_IMPACT_MODELS and n_draws < 2:
         raise ValueError(f"{func}: n_draws must be at least 2, got {n_draws}")
+    alpha = check_alpha(alpha, func)
     focal = focal if focal is not None else covs[0]
     if focal not in covs:
         raise ValueError(
@@ -1337,7 +1375,12 @@ def analyze_spatial_model_by_weights(
 
     frame = pd.DataFrame(rows)
     fig = _robustness_fig(
-        frame, baseline=baseline, focal_label=focal_label, model=model, title=title
+        frame,
+        baseline=baseline,
+        focal_label=focal_label,
+        model=model,
+        title=title,
+        alpha=alpha,
     )
     gt = _robustness_gt(frame, baseline=baseline, focal_label=focal_label, model=model)
 
@@ -1350,4 +1393,5 @@ def analyze_spatial_model_by_weights(
         model=model,
         notes=tuple(notes),
         impact_method=impact_method,
+        alpha=alpha,
     )
