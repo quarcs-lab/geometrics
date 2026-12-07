@@ -347,7 +347,8 @@ class BetaConvergenceResult(Interpretable):
     models (``None`` for OLS). ``controls`` and ``fixed_effects`` record the
     conditioning set, ``start`` / ``end`` the growth window and ``var_label`` the
     variable's display label, so fits can be stacked into one table with
-    :func:`geometrics.compare_beta_convergence`.
+    :func:`geometrics.compare_beta_convergence`. ``alpha`` is the significance level of
+    the scatter's confidence band and of the reading's significance sentence.
     """
 
     df: pd.DataFrame
@@ -382,6 +383,7 @@ class BetaConvergenceResult(Interpretable):
     start: float = float("nan")
     end: float = float("nan")
     var_label: str = ""
+    alpha: float = 0.05
 
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of the convergence slope, spillovers, speed."""
@@ -432,9 +434,10 @@ class BetaComparisonResult(Interpretable):
     ``fixed_effects``); ``df`` is its tidy long form (one row per column and effect:
     ``column``, ``spec``, ``model``, ``effect``, ``estimate``, ``se``, ``pvalue``).
     ``gt`` is the paper-style table (estimates with stars, standard errors underneath)
-    and ``fig`` the three-facet dot-whisker chart with 95% confidence intervals.
-    ``columns`` lists the column labels in order; ``include_ols`` records whether each
-    spatial fit was paired with its OLS baseline.
+    and ``fig`` the three-facet dot-whisker chart with ``1 - alpha`` confidence
+    intervals. ``columns`` lists the column labels in order; ``include_ols`` records
+    whether each spatial fit was paired with its OLS baseline; ``alpha`` is the
+    significance level of the intervals and of the reading's significance sentence.
     """
 
     df: pd.DataFrame
@@ -444,6 +447,7 @@ class BetaComparisonResult(Interpretable):
     columns: tuple[str, ...]
     include_ols: bool = True
     notes: tuple[str, ...] = ()
+    alpha: float = 0.05
 
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of how the convergence estimate moves across fits."""
@@ -727,7 +731,8 @@ class WeightsRobustnessResult(Interpretable):
     ``indirect``, ``total`` with their Monte-Carlo standard errors, ``aic``, ``n_obs``)
     for the focal regressor ``focal``. ``fig`` is the three-facet dot-whisker figure
     with the ``baseline`` specification marked. ``impact_method`` records how
-    lag/Durbin impacts were split (``"exact"`` or ``"legacy"``).
+    lag/Durbin impacts were split (``"exact"`` or ``"legacy"``); ``alpha`` is the
+    significance level of the figure's ``1 - alpha`` intervals and of the reading.
     """
 
     df: pd.DataFrame
@@ -738,6 +743,7 @@ class WeightsRobustnessResult(Interpretable):
     model: str
     notes: tuple[str, ...] = ()
     impact_method: str = "exact"
+    alpha: float = 0.05
 
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of how stable the impacts are across weights."""
@@ -774,7 +780,9 @@ class SpatialPanelModelResult(Interpretable):
     without impacts) and ``fig_map`` maps ``alpha`` when a ``gdf`` was given.
     ``vcov_type`` is the standard-error option used and ``vcov`` the labelled
     covariance matrix; ``options`` records ``impacts_vcov``, ``n_draws``, ``seed``,
-    ``dkraay_lags`` and ``durbin``.
+    ``dkraay_lags`` and ``durbin``. The field ``alpha`` (not the fixed-effects column
+    of the same xsmle name) is the significance level of ``fig``'s ``1 - alpha``
+    intervals and of the reading's significance sentence.
     """
 
     df: pd.DataFrame
@@ -816,6 +824,7 @@ class SpatialPanelModelResult(Interpretable):
     converged: bool = True
     options: dict[str, Any] | None = None
     notes: tuple[str, ...] = ()
+    alpha: float = 0.05
 
     def interpret(self, *, lang: str = "en") -> str:
         """Plain-language reading of the spatial parameters and impacts."""

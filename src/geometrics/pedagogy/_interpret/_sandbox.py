@@ -11,7 +11,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from geometrics.pedagogy._format import fmt_num, is_significant
+from geometrics.pedagogy._format import (
+    effects_significance_sentence,
+    fmt_num,
+    is_significant,
+)
 from geometrics.pedagogy._interpret._shared import _ASSOC_NOTE
 
 __all__ = ["interpret_sandbox"]
@@ -52,7 +56,7 @@ def _local_moran(s: dict[str, float]) -> str:
 
 
 def _spatial_impacts(s: dict[str, float]) -> str:
-    return (
+    text = (
         "The Monte-Carlo impact decomposition lands close to the planted truth: "
         f"direct {fmt_num(s['est_direct'])} vs {fmt_num(s['true_direct'])} true, "
         f"indirect {fmt_num(s['est_indirect'])} vs {fmt_num(s['true_indirect'])}, "
@@ -61,6 +65,18 @@ def _spatial_impacts(s: dict[str, float]) -> str:
         "This is why spatial-model coefficients are read through impacts: with "
         "feedback via ρ, β alone is not the marginal association."
     )
+    if "se_indirect" in s:
+        sig = effects_significance_sentence(
+            [
+                ("direct", s["est_direct"], s["se_direct"]),
+                ("indirect (spillover)", s["est_indirect"], s["se_indirect"]),
+                ("total", s["est_total"], s["se_total"]),
+            ],
+            s.get("alpha", 0.05),
+            noun="impact",
+        )
+        text += f" {sig}" if sig else ""
+    return text
 
 
 def _spatial_lag_model(s: dict[str, float]) -> str:
@@ -76,7 +92,7 @@ def _spatial_lag_model(s: dict[str, float]) -> str:
 
 
 def _spatial_panel_effects(s: dict[str, float]) -> str:
-    return (
+    text = (
         f"With unit effects only, the spatial lag soaks up the common period shocks "
         f"(SD {fmt_num(s['time_shock_sd'])}): ρ̂ = {fmt_num(s['rho_ind'])} against a "
         f"planted {fmt_num(s['rho'])}, and the total impact reads "
@@ -86,6 +102,21 @@ def _spatial_panel_effects(s: dict[str, float]) -> str:
         f"ρ̂ = {fmt_num(s['rho_both'])}, β̂ = {fmt_num(s['beta_both'])} (planted "
         f"{fmt_num(s['beta'])}) and total impact {fmt_num(s['total_both'])}."
     )
+    for spec, label in (("ind", "the unit-effects fit"), ("both", "the two-way fit")):
+        if f"se_rho_{spec}" not in s:
+            continue
+        sig = effects_significance_sentence(
+            [
+                ("ρ", s[f"rho_{spec}"], s[f"se_rho_{spec}"]),
+                ("β", s[f"beta_{spec}"], s[f"se_beta_{spec}"]),
+                ("total-impact", s[f"total_{spec}"], s[f"se_total_{spec}"]),
+            ],
+            s.get("alpha", 0.05),
+            noun="estimate",
+            context=label,
+        )
+        text += f" {sig}" if sig else ""
+    return text
 
 
 def _beta_convergence(s: dict[str, float]) -> str:

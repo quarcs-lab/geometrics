@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
+from geometrics._impacts import check_alpha, ci_label, critical_z
 from geometrics._theme import apply_default_layout, color_for, ink
 from geometrics._types import SandboxResult
 from geometrics.sandbox._dgp import dense_w, lattice_gdf, queen_w_from_gdf, solve_sar
@@ -66,6 +67,7 @@ def learn_spatial_spillovers(
     noise: float = 0.5,
     n_draws: int = 5000,
     seed: int = 0,
+    alpha: float = 0.05,
 ) -> SandboxResult:
     """Plant direct and indirect effects, then recover them as LeSage-Pace impacts.
 
@@ -93,12 +95,16 @@ def learn_spatial_spillovers(
         Monte-Carlo draws behind the estimated impact standard errors.
     seed
         Random seed (also passed to the estimator's Monte-Carlo step).
+    alpha
+        Significance level of the error bars, which span the ``1 - alpha`` confidence
+        interval (default 0.05, a 95% interval; ``0.10`` draws 90% intervals), and
+        of the reading's sentence on which estimated impacts are significant.
 
     Returns
     -------
     SandboxResult
-        ``df`` (direct/indirect/total, estimated vs true), ``fig``, ``summary``,
-        ``topic`` and the simulated cross-section in ``data``.
+        ``df`` (direct/indirect/total, estimated vs true), ``fig``, ``summary``
+        (including ``alpha``), ``topic`` and the simulated cross-section in ``data``.
     """
     from geometrics.spatial_models import analyze_spatial_model
 
@@ -109,6 +115,7 @@ def learn_spatial_spillovers(
     rho = check_float("rho", rho, minimum=-1.0, maximum=1.0, inclusive=False, func=func)
     noise = check_float("noise", noise, minimum=0.0, inclusive=False, func=func)
     n_draws = check_int("n_draws", n_draws, minimum=100, func=func)
+    alpha = check_alpha(alpha, func)
 
     gdf, w, w_dense, data = _sdm_field(
         side=side, beta=beta, gamma=gamma, rho=rho, noise=noise, seed=seed
@@ -148,13 +155,15 @@ def learn_spatial_spillovers(
         }
     )
 
+    z = critical_z(alpha)
+    level = ci_label(alpha)
     fig = go.Figure(
         [
             go.Bar(
                 x=df["effect"],
                 y=df["estimate"],
-                error_y={"type": "data", "array": df["se"], "visible": True},
-                name="estimated (SDM impacts)",
+                error_y={"type": "data", "array": z * df["se"], "visible": True},
+                name=f"estimated (SDM impacts, {level} CI)",
                 marker={"color": color_for(0)},
             ),
             go.Bar(
@@ -170,7 +179,7 @@ def learn_spatial_spillovers(
         title="Spillovers you planted, impacts recovered",
         subtitle=(
             f"y = (I - {rho:g}W)^-1({beta:g}x + {gamma:g}Wx + eps) on the lattice; "
-            f"SEs from {n_draws} Monte-Carlo draws"
+            f"{level} CIs from {n_draws} Monte-Carlo draws"
         ),
         barmode="group",
         xaxis={"title": ""},
@@ -186,6 +195,10 @@ def learn_spatial_spillovers(
         "est_total": float(impact_row["total"]),
         "rho": float(rho),
         "rho_hat": float(est.rho),
+        "se_direct": float(impact_row["se_direct"]),
+        "se_indirect": float(impact_row["se_indirect"]),
+        "se_total": float(impact_row["se_total"]),
+        "alpha": float(alpha),
     }
     return SandboxResult(
         df=df,

@@ -14,7 +14,12 @@ from typing import Any
 
 import numpy as np
 
-from geometrics.pedagogy._format import fmt_num, significance_phrase
+from geometrics._impacts import ci_label, critical_z
+from geometrics.pedagogy._format import (
+    fmt_num,
+    significance_across_sentence,
+    significance_phrase,
+)
 from geometrics.pedagogy._interpret._shared import _ASSOC_NOTE
 
 __all__ = [
@@ -241,7 +246,8 @@ def interpret_weights_robustness(result: Any, *, lang: str = "en") -> str:
     result
         A weights-robustness result exposing ``df`` (one row per weights
         specification with direct/indirect/total impacts and standard errors),
-        ``baseline``, ``focal`` and ``model``.
+        ``baseline``, ``focal``, ``model`` and ``alpha`` (the significance level of
+        the intervals, default 0.05).
     lang
         Language code (only ``"en"`` is shipped).
 
@@ -255,6 +261,9 @@ def interpret_weights_robustness(result: Any, *, lang: str = "en") -> str:
     baseline = str(getattr(result, "baseline", ""))
     focal = str(getattr(result, "focal", "the focal regressor"))
     model = str(getattr(result, "model", "sdm"))
+    alpha = float(getattr(result, "alpha", 0.05))
+    z = critical_z(alpha)
+    level = ci_label(alpha)
     n_specs = len(df)
 
     totals = df["total"].astype(float)
@@ -289,11 +298,11 @@ def interpret_weights_robustness(result: Any, *, lang: str = "en") -> str:
         if math.isfinite(base_total):
             se = df["se_total"].astype(float)
             covered = (
-                (totals - 1.96 * se <= base_total) & (base_total <= totals + 1.96 * se)
+                (totals - z * se <= base_total) & (base_total <= totals + z * se)
             ) | ~np.isfinite(totals)
             if bool(covered.all()):
                 lines.append(
-                    "Every specification's 95% interval covers the baseline "
+                    f"Every specification's {level} interval covers the baseline "
                     "estimate, so the alternatives are statistically "
                     "indistinguishable from the baseline."
                 )
@@ -302,10 +311,24 @@ def interpret_weights_robustness(result: Any, *, lang: str = "en") -> str:
                     str(nm) for nm in df.loc[~covered, "weights"].head(3)
                 )
                 lines.append(
-                    f"Specification(s) whose 95% interval misses the baseline "
+                    f"Specification(s) whose {level} interval misses the baseline "
                     f"estimate: {outliers} — inspect these in the figure before "
                     "leaning on the baseline numbers."
                 )
+
+    if "indirect" in df and "se_indirect" in df:
+        spill = significance_across_sentence(
+            f"the indirect (spillover) impact of **{focal}**",
+            [
+                (str(r["weights"]), float(r["indirect"]), float(r["se_indirect"]))
+                for _, r in df.iterrows()
+            ],
+            alpha,
+            prep="under",
+            noun="specifications",
+        )
+        if spill:
+            lines.append(spill)
 
     aic = df["aic"].astype(float)
     if np.isfinite(aic).any():

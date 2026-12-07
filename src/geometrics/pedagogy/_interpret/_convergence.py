@@ -12,7 +12,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from geometrics.pedagogy._format import fmt_num, significance_phrase
+from geometrics.pedagogy._format import (
+    effects_significance_sentence,
+    fmt_num,
+    significance_across_sentence,
+    significance_phrase,
+)
 from geometrics.pedagogy._interpret._shared import _ASSOC_NOTE
 
 __all__ = [
@@ -104,6 +109,25 @@ def interpret_beta_convergence(result: Any, *, lang: str = "en") -> str:
             f"component of {fmt_num(direct)} (own initial level) and {spill}"
             + (f", under the weights: {w_spec}." if w_spec else ".")
         )
+        alpha = float(getattr(result, "alpha", 0.05))
+        effects = effects_significance_sentence(
+            [
+                (
+                    "direct",
+                    direct,
+                    float(getattr(result, "se_direct", float("nan"))),
+                ),
+                (
+                    "indirect (spillover)",
+                    indirect,
+                    float(getattr(result, "se_indirect", float("nan"))),
+                ),
+                ("total", total, se_total),
+            ],
+            alpha,
+        )
+        if effects:
+            lines.append(effects)
         if math.isfinite(rho):
             lines.append(
                 f"The spatial-lag parameter ρ = {fmt_num(rho)} says each unit's "
@@ -128,8 +152,9 @@ def interpret_beta_comparison(result: Any, *, lang: str = "en") -> str:
     ----------
     result
         A comparison result exposing the one-row-per-column ``summary`` frame
-        (``column``, ``spec``, ``model``, ``total``, ``se_total``, ``speed``,
-        ``half_life``, ``var``).
+        (``column``, ``spec``, ``model``, ``total``, ``se_total``, ``indirect``,
+        ``se_indirect``, ``speed``, ``half_life``, ``var``) and ``alpha``, the
+        significance level of the spillover sentence (default 0.05).
     lang
         Language code (only ``"en"`` is shipped).
 
@@ -200,6 +225,25 @@ def interpret_beta_comparison(result: Any, *, lang: str = "en") -> str:
             else f"In none of the {pairs} specification(s) is the spatial model's total "
             "larger in magnitude than its OLS baseline."
         )
+
+    spatial_rows = [r for r in rows if r["model"] != "ols"]
+    if spatial_rows and "indirect" in spatial_rows[0]:
+        spill = significance_across_sentence(
+            "the indirect (spillover) effect",
+            [
+                (
+                    str(r["column"]),
+                    float(r["indirect"]),
+                    float(r.get("se_indirect", float("nan"))),
+                )
+                for r in spatial_rows
+            ],
+            float(getattr(result, "alpha", 0.05)),
+            prep="in",
+            noun="spatial columns",
+        )
+        if spill:
+            lines.append(spill)
 
     lines += ["", _ASSOC_NOTE]
     return "\n".join(lines)

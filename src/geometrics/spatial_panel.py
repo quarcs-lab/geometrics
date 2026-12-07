@@ -34,7 +34,7 @@ from plotly.subplots import make_subplots
 from scipy import stats
 
 from geometrics._geo import _align_panel_long, resolve_gdf_entity
-from geometrics._impacts import stars
+from geometrics._impacts import check_alpha, ci_label, critical_z, stars
 from geometrics._labels import resolve_label, resolve_labels
 from geometrics._mapping import continuous_map
 from geometrics._panel import resolve_panel
@@ -408,8 +408,11 @@ def _impacts_fig(
     dlag: int,
     outcome_label: str,
     title: str | None,
+    alpha: float = 0.05,
 ) -> go.Figure:
     """Three-facet (Direct/Indirect/Total) dot-whisker of the impacts per covariate."""
+    z = critical_z(alpha)
+    level = ci_label(alpha)
     effects = (("direct", "Direct"), ("indirect", "Indirect"), ("total", "Total"))
     fig = make_subplots(
         rows=1,
@@ -443,19 +446,19 @@ def _impacts_fig(
                     },
                     error_x={
                         "type": "data",
-                        "array": 1.96 * se,
+                        "array": z * se,
                         "color": color,
                         "thickness": 1.5,
                         "width": 4,
                     },
                     customdata=np.column_stack(
-                        [sub["term"], est - 1.96 * se, est + 1.96 * se]
+                        [sub["term"], est - z * se, est + z * se]
                     ),
                     hovertemplate=(
                         "%{customdata[0]}<br>"
                         + label
                         + f" ({horizon_labels.get(horizon, horizon)})"
-                        + ": %{x:.4f}<br>95% CI: [%{customdata[1]:.4f}, "
+                        + f": %{{x:.4f}}<br>{level} CI: [%{{customdata[1]:.4f}}, "
                         "%{customdata[2]:.4f}]<extra></extra>"
                     ),
                     name=horizon_labels.get(horizon, horizon),
@@ -490,7 +493,7 @@ def _impacts_fig(
     apply_default_layout(
         fig,
         title=title or f"Impacts on {outcome_label}",
-        subtitle=f"{kind[0].upper() + kind[1:]} panel model | 95% CIs",
+        subtitle=f"{kind[0].upper() + kind[1:]} panel model | {level} CIs",
         height=max(360, 140 + 60 * len(terms)),
         **layout,
     )
@@ -545,6 +548,7 @@ def analyze_spatial_panel_model(
     seed: int | None = 12345,
     entity: str | None = None,
     time: str | None = None,
+    alpha: float = 0.05,
     tiles: str | None = "auto",
     theme: str | None = None,
     title: str | None = None,
@@ -614,6 +618,11 @@ def analyze_spatial_panel_model(
         The time column may also be a covariate (a linear trend), and need not be
         numeric: labels that all parse as numbers ("1" ... "12") are ordered by value,
         and datetimes and pandas Periods chronologically.
+    alpha
+        Significance level of the impacts figure's confidence intervals, which span
+        ``1 - alpha`` (default 0.05, a 95% interval; ``0.10`` draws 90% intervals),
+        and of the reading's sentence on which impacts are significant. The
+        coefficient table and its stars are unchanged.
     tiles
         MapLibre base-map style for ``fig_map``: ``"auto"`` (default) uses the active
         theme's base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any
@@ -641,8 +650,8 @@ def analyze_spatial_panel_model(
     TypeError
         If the outcome or a covariate is not numeric.
     ValueError
-        For unknown options, incompatible combinations (e.g. ``dlag`` with ``sem``),
-        missing weights and geometry, too few units/periods, infinite values,
+        For unknown options, an ``alpha`` not strictly between 0 and 1, incompatible
+        combinations (e.g. ``dlag`` with ``sem``), missing weights and geometry, too few units/periods, infinite values,
         duplicate ``(entity, time)`` rows that disagree, a dynamic model on unequally
         spaced periods, covariates named ``tau``/``psi`` or after the entity, the
         outcome in ``durbin``, or a regressor that is absorbed by the fixed effects or
@@ -681,6 +690,7 @@ def analyze_spatial_panel_model(
         n_draws=n_draws,
         func=func,
     )
+    alpha = check_alpha(alpha, func)
     dkraay_lags = None if dkraay_lags is None else int(dkraay_lags)
     nsim = int(n_draws)
     regressors, durbin_vars = _resolve_durbin(durbin, covs, df, model=model, func=func)
@@ -880,7 +890,12 @@ def analyze_spatial_panel_model(
     )
     fig = (
         _impacts_fig(
-            impacts, model=model, dlag=dlag, outcome_label=y_label, title=title
+            impacts,
+            model=model,
+            dlag=dlag,
+            outcome_label=y_label,
+            title=title,
+            alpha=alpha,
         )
         if impacts is not None
         else None
@@ -945,4 +960,5 @@ def analyze_spatial_panel_model(
             "durbin": tuple(durbin_vars),
         },
         notes=tuple(notes),
+        alpha=alpha,
     )

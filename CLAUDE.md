@@ -79,6 +79,12 @@ Users provide:
   labels), never scraped from printed summaries. SDM impacts use the exact LeSage-Pace
   split everywhere (`analyze_spatial_model(_by_weights)` default
   `impact_method="exact"`; `"legacy"` is the pre-0.2.4 adi·b direct effect).
+- Interval plots take a keyword-only `alpha: float = 0.05` (any value strictly between
+  0 and 1, validated by `_impacts.check_alpha`; recorded on the result) and draw
+  `1 - alpha` intervals with `_impacts.critical_z(alpha)` and `ci_label(alpha)` in
+  hover/subtitle text. Never hard-code 1.96 or "95%". The readings name the estimates
+  significant at that level (`pedagogy._format.significance_across_sentence` /
+  `effects_significance_sentence`); table stars keep the 1/5/10% levels.
 - σ-convergence: the SD is on logs, the Gini/CV on levels; `method="trend"` (default,
   3+ periods) or `"endpoints"` (first vs last period). Spatial panel impacts
   (`_panel_impacts`) likewise come from the engine's estimates + VCV, looked up by

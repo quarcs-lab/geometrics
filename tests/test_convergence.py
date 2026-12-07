@@ -947,3 +947,133 @@ def test_compare_interpret_is_association_only(beta_fits):
     assert "causes" not in text and "effect of" not in text
     assert "speeds of convergence" in text
     assert compare_beta_convergence({"B": sdm}).explain().topic == "spatial_convergence"
+
+
+# ---------------------------------------------------------------------------
+# alpha=: the significance level of the interval plots and readings
+# ---------------------------------------------------------------------------
+
+BAD_ALPHAS = (0, 1, -0.1, 1.5, 0.0, 1.0, True, "0.1", None, float("nan"))
+
+
+def _whiskers(fig: go.Figure) -> list[np.ndarray]:
+    """The error_x half-widths of every dot-whisker trace with markers."""
+    return [
+        np.asarray(t.error_x.array, dtype=float)
+        for t in fig.data
+        if t.error_x is not None and t.error_x.array is not None
+    ]
+
+
+def test_alpha_helpers():
+    from scipy.stats import norm
+
+    from geometrics._impacts import check_alpha, ci_label, critical_z
+
+    assert critical_z(0.05) == pytest.approx(norm.ppf(0.975))
+    assert critical_z(0.10) == pytest.approx(1.6448536, abs=1e-6)
+    assert [ci_label(a) for a in (0.10, 0.05, 0.01, 0.025)] == [
+        "90%",
+        "95%",
+        "99%",
+        "97.5%",
+    ]
+    assert check_alpha(0.1, "f") == 0.1
+    assert check_alpha(np.float64(0.05), "f") == 0.05
+    for bad in BAD_ALPHAS:
+        with pytest.raises(ValueError, match="alpha must be a number strictly"):
+            check_alpha(bad, "f")
+
+
+def test_compare_alpha_sets_whiskers_hover_and_subtitle(beta_fits):
+    from geometrics.convergence import compare_beta_convergence
+
+    _ols, sdm = beta_fits
+    default = compare_beta_convergence({"M": sdm})
+    ninety = compare_beta_convergence({"M": sdm}, alpha=0.10)
+    assert default.alpha == 0.05 and ninety.alpha == 0.10
+    z95, z90 = 1.959963984540054, 1.6448536269514722
+    for wide, narrow in zip(_whiskers(default.fig), _whiskers(ninety.fig), strict=True):
+        finite = np.isfinite(wide) & (wide > 0)
+        assert np.allclose(narrow[finite] / wide[finite], z90 / z95)
+    summary = ninety.summary.set_index("column")
+    assert _whiskers(ninety.fig)[1][0] == pytest.approx(
+        z90 * summary.loc["M · SDM", "se_direct"]
+    )
+    layout = str(ninety.fig.layout.to_plotly_json())
+    assert "90% CIs" in layout and "95%" not in layout
+    assert all("90% CI" in t.hovertemplate for t in ninety.fig.data)
+    assert "95% CIs" in str(default.fig.layout.to_plotly_json())
+    for bad in BAD_ALPHAS:
+        with pytest.raises(ValueError, match="alpha"):
+            compare_beta_convergence({"M": sdm}, alpha=bad)
+
+
+def test_compare_interpret_names_significant_spillovers(beta_fits):
+    from geometrics.convergence import compare_beta_convergence
+    from geometrics.pedagogy._format import z_pvalue
+
+    _ols, sdm = beta_fits
+    p = z_pvalue(sdm.beta_indirect, sdm.se_indirect)
+    for alpha in (0.01, 0.05, 0.10, 0.5):
+        text = compare_beta_convergence({"M": sdm}, alpha=alpha).interpret()
+        level = f"At the {100 * alpha:g}% level"
+        assert level in text
+        verdict = "is significant in M · SDM" if p < alpha else "is not significant"
+        assert verdict in text
+
+
+def test_beta_alpha_band_matches_statsmodels(convergence_panel):
+    import statsmodels.api as sm
+
+    res = analyze_beta_convergence(
+        convergence_panel, "gdppc", entity="unit", time="year", alpha=0.10
+    )
+    assert res.alpha == 0.10
+    band = next(t for t in res.fig.data if t.fill == "toself")
+    xs = np.sort(np.log(res.df["initial"].to_numpy(dtype=float)))
+    order = np.argsort(np.log(res.df["initial"].to_numpy(dtype=float)))
+    ys = res.df["growth"].to_numpy(dtype=float)[order]
+    design = sm.add_constant(xs)
+    ci = sm.OLS(ys, design).fit().get_prediction(design).conf_int(alpha=0.10)
+    n = len(xs)
+    assert np.allclose(np.asarray(band.y[:n], dtype=float), ci[:, 1])
+    assert np.allclose(np.asarray(band.y[n:], dtype=float), ci[::-1, 0])
+    assert band.name == "90% CI"
+    assert any(t.name == "fit (90% CI band)" for t in res.fig.data)
+    wide = analyze_beta_convergence(
+        convergence_panel, "gdppc", entity="unit", time="year"
+    )
+    assert any(t.name == "fit (95% CI band)" for t in wide.fig.data)
+    with pytest.raises(ValueError, match="alpha"):
+        analyze_beta_convergence(
+            convergence_panel, "gdppc", entity="unit", time="year", alpha=1.0
+        )
+
+
+def test_beta_alpha_reaches_conditional_figure(convergence_panel):
+    df = convergence_panel.assign(ctrl=np.arange(len(convergence_panel)) % 7)
+    res = analyze_beta_convergence(
+        df, "gdppc", ["ctrl"], entity="unit", time="year", alpha=0.01
+    )
+    assert res.fig_conditional is not None
+    assert any(t.name == "99% CI" for t in res.fig_conditional.data)
+
+
+def test_beta_interpret_names_significant_effects(beta_fits):
+    from geometrics.pedagogy._format import split_by_significance
+
+    ols, sdm = beta_fits
+    assert "At the" not in ols.interpret()  # OLS keeps its conventional phrase only
+    items = [
+        ("direct", sdm.beta_direct, sdm.se_direct),
+        ("indirect (spillover)", sdm.beta_indirect, sdm.se_indirect),
+        ("total", sdm.beta_total, sdm.se_total),
+    ]
+    sig, nsig = split_by_significance(items, 0.05)
+    text = sdm.interpret()
+    assert "At the 5% level" in text
+    for name in nsig:
+        assert f"the {name}" in text.split("At the 5% level")[1].split(".")[0]
+    assert len(sig) + len(nsig) == 3
+    assert "causes" not in text and "effect of" not in text

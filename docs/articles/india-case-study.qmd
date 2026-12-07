@@ -126,13 +126,15 @@ specs = {
     "Model 3": (controls, None),
     "Model 4": (controls, "state"),
 }
+# alpha=0.10: the 10% level of the table's single star. The figure draws 90%
+# intervals, and the readings name the effects significant at that level.
 fits = {
     name: gm.analyze_beta_convergence(
-        df, "ntl_pc", x, model="sdm", gdf=gdf, w=w, fixed_effects=fe
+        df, "ntl_pc", x, model="sdm", gdf=gdf, w=w, fixed_effects=fe, alpha=0.10
     )
     for name, (x, fe) in specs.items()
 }
-table = gm.compare_beta_convergence(fits)
+table = gm.compare_beta_convergence(fits, alpha=0.10)
 table.gt
 ```
 
@@ -141,6 +143,12 @@ spillovers raise the estimated speed of convergence**. In the preferred Model 4 
 total effect is −0.037 against −0.025 in OLS: 5.2% a year instead of 3.0%, a
 half-life of 13 years instead of 23. Part of every district's catch-up is associated
 with its neighborhood — the indirect effect — which OLS attributes to nothing.
+
+The paper reads these spillovers at the 10% level, so the figure draws 90% intervals
+(`alpha=0.10`). The indirect effects of Models 3 and 4 (−0.015 and −0.012) are
+significant at that level, and their intervals clear zero; those of Models 1 and 2
+(−0.001) are not. At the default 95% level, the Model 3 and 4 intervals would still
+reach zero.
 
 ```{python}
 table.fig
@@ -197,6 +205,7 @@ robust = gm.analyze_spatial_model_by_weights(
     weights=weights,
     fixed_effects="state",
     baseline="6 nearest neighbors (base)",
+    alpha=0.10,  # 90% intervals, as for the comparison above
 )
 robust.gt
 ```
@@ -210,7 +219,10 @@ display(Markdown(robust.interpret()))
 ```
 
 The total effect stays between −0.032 and −0.041 under every matrix, so the faster
-conditional convergence does not hinge on one definition of "neighbor". (The same
+conditional convergence does not hinge on one definition of "neighbor". The indirect
+effect is negative under every matrix and, as the paper reports, significant at the
+10% level under five of the seven: its 90% interval clears zero for all but the 4 and
+8 nearest-neighbor matrices. (The same
 table also comes from seven `analyze_beta_convergence` fits stacked with
 `compare_beta_convergence(..., include_ols=False)`.)
 

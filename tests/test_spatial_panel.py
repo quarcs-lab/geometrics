@@ -675,3 +675,41 @@ def test_vcov_type_field_and_option_keys(sdm_both, panel_w):
     assert res.options["n_draws"] == 20 and res.options["impacts_vcov"] == "sim"
     assert "nsim" not in res.options and "vceeffects" not in res.options
     assert not hasattr(res, "vce")
+
+
+# ---------------------------------------------------------------------------
+# alpha=: the significance level of the impacts figure and reading
+# ---------------------------------------------------------------------------
+
+
+def test_alpha_sets_impact_whiskers_and_reading(sdm_both, panel_w):
+    from geometrics._impacts import critical_z
+    from geometrics.pedagogy._format import split_by_significance
+
+    frame, default, _, _ = sdm_both
+    assert default.alpha == 0.05
+    res = _fit(frame, panel_w, alpha=0.10)
+    assert res.alpha == 0.10
+    first = res.fig.data[0]  # direct facet
+    assert np.allclose(
+        first.error_x.array, critical_z(0.10) * res.impacts["se_direct"].to_numpy()
+    )
+    layout = str(res.fig.layout.to_plotly_json())
+    assert "90% CIs" in layout and "95%" not in layout
+    assert all("90% CI" in t.hovertemplate for t in res.fig.data)
+    text = res.interpret()
+    for row in res.impacts.itertuples():
+        items = [
+            (k, getattr(row, k), getattr(row, f"se_{k}"))
+            for k in ("direct", "indirect", "total")
+        ]
+        sig, nsig = split_by_significance(items, 0.10)
+        assert f"At the 10% level, for **{row.term}**" in text
+        assert len(sig) + len(nsig) == 3
+
+
+@pytest.mark.parametrize("bad", [0, 1, 2.0, -0.05, True, "0.05"])
+def test_alpha_validation(sdm_both, panel_w, bad):
+    frame, _, _, _ = sdm_both
+    with pytest.raises(ValueError, match="alpha"):
+        _fit(frame, panel_w, alpha=bad)

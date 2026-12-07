@@ -310,3 +310,34 @@ def test_llms_groups_include_learn():
     assert len(groups["learn_*"]) == 12
     assert all(n.startswith("learn_") for n in groups["learn_*"])
     assert not any(n.startswith("learn_") for n in groups["utilities"])
+
+
+# ---------------------------------------------------------------------------
+# alpha=: interval bars and the significance sentence
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name", ["learn_spatial_spillovers", "learn_spatial_panel_effects"]
+)
+def test_interval_sandboxes_draw_one_minus_alpha_bars(name):
+    from geometrics._impacts import critical_z
+
+    default = _fast(name)
+    ninety = getattr(gm, name)(**_FAST_CALLS[name], alpha=0.10)
+    assert default.summary["alpha"] == 0.05 and ninety.summary["alpha"] == 0.10
+    for res, alpha in ((default, 0.05), (ninety, 0.10)):
+        bars = [
+            t
+            for t in res.fig.data
+            if t.error_y is not None and t.error_y.array is not None
+        ]
+        assert bars
+        for bar in bars:
+            se = res.df.loc[res.df["estimate"].isin(bar.y), "se"].to_numpy()
+            assert np.allclose(bar.error_y.array, critical_z(alpha) * se)
+        level = f"{100 * (1 - alpha):g}% CIs"
+        assert level in str(res.fig.layout.to_plotly_json())
+        assert f"At the {100 * alpha:g}% level" in res.interpret()
+    with pytest.raises(ValueError, match="alpha"):
+        getattr(gm, name)(**_FAST_CALLS[name], alpha=0.0)

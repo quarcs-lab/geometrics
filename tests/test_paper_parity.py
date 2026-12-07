@@ -306,10 +306,12 @@ def test_table4_with_beta_convergence_fits(india, table4_weights):
         )
 
 
-def test_table4_with_spatial_model_by_weights(india, table4_weights):
+@pytest.fixture(scope="module")
+def table4_by_weights(india, table4_weights):
+    """Table 4 via analyze_spatial_model_by_weights, drawn at the paper's 10% level."""
     gdf, df = india
     cross = df[df["year"] == 1996]
-    res = analyze_spatial_model_by_weights(
+    return analyze_spatial_model_by_weights(
         cross,
         "growth_ntl_pc_9610",
         ["log_ntl_pc_1996", *CONTROLS],
@@ -317,7 +319,13 @@ def test_table4_with_spatial_model_by_weights(india, table4_weights):
         weights=table4_weights,
         fixed_effects="state",
         period=1996,
+        baseline="6 nearest neighbors (base)",
+        alpha=0.10,
     )
+
+
+def test_table4_with_spatial_model_by_weights(table4_by_weights):
+    res = table4_by_weights
     assert res.impact_method == "exact"
     for row in res.df.to_dict("records"):
         _assert_table4_row(
@@ -339,3 +347,61 @@ def test_sigma_convergence_matches_published(india):
     assert res.std_start == pytest.approx(1.0934, abs=5e-5)
     assert res.std_end == pytest.approx(0.9454, abs=5e-5)
     assert res.std_change == pytest.approx(-0.135, abs=5e-4)
+
+
+# The paper reads its spillovers at the 10% level: the Model 3 and 4 indirect effects
+# are "statistically significant at the 10% level", and Table 4's indirect effect is
+# "statistically significant under five of the seven" weights matrices.
+Z90 = 1.6448536269514722
+Z95 = 1.959963984540054
+
+
+def _excludes_zero(est: float, se: float, z: float) -> bool:
+    return est + z * se < 0.0 or est - z * se > 0.0
+
+
+def test_table2_spillovers_are_significant_at_the_10_percent_level(table2):
+    table = compare_beta_convergence(table2, alpha=0.10)
+    summary = table.summary.set_index("column")
+    clear = {
+        model: _excludes_zero(
+            summary.loc[f"{model} · SDM", "indirect"],
+            summary.loc[f"{model} · SDM", "se_indirect"],
+            Z90,
+        )
+        for model in SPECS
+    }
+    assert clear == {
+        "Model 1": False,
+        "Model 2": False,
+        "Model 3": True,
+        "Model 4": True,
+    }
+    # ... while a 95% interval still reaches zero for both
+    for model in ("Model 3", "Model 4"):
+        sdm = summary.loc[f"{model} · SDM"]
+        assert not _excludes_zero(sdm["indirect"], sdm["se_indirect"], Z95)
+    assert "90% CIs" in str(table.fig.layout.to_plotly_json())
+    assert (
+        "significant in 2 of the 4 spatial columns (Model 3 · SDM and Model 4 · SDM)"
+        in table.interpret()
+    )
+
+
+def test_table4_spillovers_are_significant_under_five_of_seven(table4_by_weights):
+    res = table4_by_weights
+    significant = {
+        row["weights"]
+        for row in res.df.to_dict("records")
+        if _excludes_zero(row["indirect"], row["se_indirect"], Z90)
+    }
+    assert significant == {
+        "6 nearest neighbors (base)",
+        "Queen contiguity",
+        "Rook contiguity",
+        "Inverse distance",
+        "Inverse distance squared",
+    }
+    text = res.interpret()
+    assert "significant under 5 of the 7 specifications" in text
+    assert "90% interval" in text

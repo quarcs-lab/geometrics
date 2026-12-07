@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
+from geometrics._impacts import check_alpha, ci_label, critical_z
 from geometrics._theme import apply_default_layout, color_for
 from geometrics._types import SandboxResult
 from geometrics.sandbox._dgp import dense_w, lattice_w, spatial_panel
@@ -33,6 +34,7 @@ def learn_spatial_panel_effects(
     time_shock_sd: float = 1.0,
     noise: float = 0.5,
     seed: int = 0,
+    alpha: float = 0.05,
 ) -> SandboxResult:
     """Show how ignoring common shocks makes them look like spatial spillovers.
 
@@ -61,12 +63,17 @@ def learn_spatial_panel_effects(
         Standard deviation of the idiosyncratic innovation.
     seed
         Random seed.
+    alpha
+        Significance level of the error bars, which span the ``1 - alpha`` confidence
+        interval (default 0.05, a 95% interval; ``0.10`` draws 90% intervals), and
+        of the reading's sentence on which estimates are significant.
 
     Returns
     -------
     SandboxResult
         ``df`` (``quantity``, ``effects``, ``estimate``, ``se``, ``true``), ``fig``,
-        ``summary``, ``topic`` and the simulated long panel in ``data``.
+        ``summary`` (including ``alpha``), ``topic`` and the simulated long panel in
+        ``data``.
     """
     from geometrics._validation import GeometricsWarning
     from geometrics.spatial_panel import analyze_spatial_panel_model
@@ -78,6 +85,7 @@ def learn_spatial_panel_effects(
     rho = check_float("rho", rho, minimum=-1.0, maximum=1.0, inclusive=False, func=func)
     time_shock_sd = check_float("time_shock_sd", time_shock_sd, minimum=0.0, func=func)
     noise = check_float("noise", noise, minimum=0.0, inclusive=False, func=func)
+    alpha = check_alpha(alpha, func)
 
     w, w_spec = lattice_w(side)
     ids = list(w.id_order)
@@ -141,6 +149,8 @@ def learn_spatial_panel_effects(
         ]
     df = pd.DataFrame(rows, columns=["quantity", "effects", "estimate", "se", "true"])
 
+    z = critical_z(alpha)
+    level = ci_label(alpha)
     fig = go.Figure()
     for k, (_, label) in enumerate(_SPECS):
         sub = df[df["effects"] == label]
@@ -148,7 +158,7 @@ def learn_spatial_panel_effects(
             go.Bar(
                 x=sub["quantity"],
                 y=sub["estimate"],
-                error_y={"type": "data", "array": 1.96 * sub["se"], "visible": True},
+                error_y={"type": "data", "array": z * sub["se"], "visible": True},
                 name=label,
                 marker={"color": color_for(k)},
                 customdata=np.column_stack([sub["se"], sub["true"]]),
@@ -175,7 +185,8 @@ def learn_spatial_panel_effects(
         title="Common shocks look like spillovers until time effects absorb them",
         subtitle=(
             f"SAR panel on a {side}x{side} lattice, T = {n_periods}, planted "
-            f"ρ = {rho:g}, β = {beta:g}, common-shock SD = {time_shock_sd:g}; 95% CIs"
+            f"ρ = {rho:g}, β = {beta:g}, common-shock SD = {time_shock_sd:g}; "
+            f"{level} CIs"
         ),
         barmode="group",
         xaxis={"title": ""},
@@ -194,6 +205,13 @@ def learn_spatial_panel_effects(
         "beta_both": float(df.iloc[4]["estimate"]),
         "total_ind": float(df.iloc[2]["estimate"]),
         "total_both": float(df.iloc[5]["estimate"]),
+        "se_rho_ind": float(df.iloc[0]["se"]),
+        "se_beta_ind": float(df.iloc[1]["se"]),
+        "se_total_ind": float(df.iloc[2]["se"]),
+        "se_rho_both": float(df.iloc[3]["se"]),
+        "se_beta_both": float(df.iloc[4]["se"]),
+        "se_total_both": float(df.iloc[5]["se"]),
+        "alpha": float(alpha),
     }
     return SandboxResult(
         df=df,

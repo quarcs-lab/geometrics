@@ -47,6 +47,9 @@ from geometrics._common import entity_display_map
 from geometrics._geo import _align_cross_section, resolve_gdf_entity
 from geometrics._impacts import (
     analytic_slx_impacts,
+    check_alpha,
+    ci_label,
+    critical_z,
     full_rank_lag_mask,
     mc_impacts,
     stars,
@@ -483,11 +486,13 @@ def _scatter_fig(
     title: str | None,
     subtitle: str | None,
     label_texts: np.ndarray | None = None,
+    alpha: float = 0.05,
 ) -> go.Figure:
-    """Growth-vs-initial scatter: OLS fit + 95% band, unit hover, stat box.
+    """Growth-vs-initial scatter: OLS fit + ``1 - alpha`` band, unit hover, stat box.
 
     ``label_texts`` is an optional array (aligned with ``xv``) of names to write next
-    to each marker (``""`` leaves a unit unlabeled).
+    to each marker (``""`` leaves a unit unlabeled). The band is the t-based
+    confidence interval of the fitted line.
     """
     finite = np.isfinite(xv) & np.isfinite(yv)
     texts = (
@@ -506,7 +511,8 @@ def _scatter_fig(
         design = sm.add_constant(xs, has_constant="add")
         pred = sm.OLS(ys, design).fit().get_prediction(design)
         fit = pred.predicted_mean
-        ci = pred.conf_int(alpha=0.05)
+        ci = pred.conf_int(alpha=alpha)
+        level = ci_label(alpha)
         fig.add_trace(
             go.Scatter(
                 x=np.concatenate([xs, xs[::-1]]),
@@ -516,7 +522,7 @@ def _scatter_fig(
                 line={"color": "rgba(0,0,0,0)"},
                 hoverinfo="skip",
                 showlegend=False,
-                name="ci",
+                name=f"{level} CI",
             )
         )
         fig.add_trace(
@@ -525,7 +531,7 @@ def _scatter_fig(
                 y=fit,
                 mode="lines",
                 line={"color": color_for(2), "width": 2},
-                name="fit",
+                name=f"fit ({level} CI band)",
             )
         )
     fig.add_trace(
@@ -705,6 +711,7 @@ def analyze_beta_convergence(
     seed: int = 12345,
     min_obs: int = 10,
     label: str | Sequence[str] | None = None,
+    alpha: float = 0.05,
     tiles: str | None = "auto",
     theme: str | None = None,
     title: str | None = None,
@@ -783,6 +790,11 @@ def analyze_beta_convergence(
         paper's Fig. 2 annotates.
         Units that are not in the estimation sample are reported with a
         :class:`~geometrics.GeometricsWarning`.
+    alpha
+        Significance level of the shaded confidence band around the fitted line on
+        ``fig`` and ``fig_conditional``, which spans ``1 - alpha`` (default 0.05, a
+        95% band; ``0.10`` draws a 90% band), and of the reading's sentence on which
+        effects are significant.
     tiles
         MapLibre base-map style for ``fig_map``: ``"auto"`` (default) uses the active
         theme's base map (``"carto-positron"`` light, ``"carto-darkmatter"`` dark), any
@@ -849,6 +861,7 @@ def analyze_beta_convergence(
         )
     if vcov not in ("hetero", "iid"):
         raise ValueError(f"{func}: vcov must be 'hetero' or 'iid', got {vcov!r}")
+    alpha = check_alpha(alpha, func)
     spatial = model != "ols"
     if spatial and gdf is None:
         raise ValueError(
@@ -1076,6 +1089,7 @@ def analyze_beta_convergence(
         title if title is not None else f"β-convergence: {var_label}",
         subtitle,
         label_texts,
+        alpha=alpha,
     )
 
     fig_conditional: go.Figure | None = None
@@ -1093,6 +1107,7 @@ def analyze_beta_convergence(
             f"Conditional β-convergence (FWL): {var_label}",
             "controls and fixed effects partialled out (OLS baseline)",
             label_texts,
+            alpha=alpha,
         )
 
     fig_map: go.Figure | None = None
@@ -1153,6 +1168,7 @@ def analyze_beta_convergence(
         start=float(t0),
         end=float(t1),
         var_label=var_label,
+        alpha=alpha,
     )
 
 
@@ -1330,8 +1346,12 @@ def _comparison_gt(
     )
 
 
-def _comparison_fig(summary: pd.DataFrame, *, title: str, subtitle: str) -> go.Figure:
-    """Three-facet dot-whisker chart of the effects (95% CIs) per column."""
+def _comparison_fig(
+    summary: pd.DataFrame, *, title: str, subtitle: str, alpha: float
+) -> go.Figure:
+    """Three-facet dot-whisker chart of the effects (``1 - alpha`` CIs) per column."""
+    z = critical_z(alpha)
+    level = ci_label(alpha)
     fig = make_subplots(
         rows=1,
         cols=3,
@@ -1350,7 +1370,7 @@ def _comparison_fig(summary: pd.DataFrame, *, title: str, subtitle: str) -> go.F
             ok = np.isfinite(est)
             if not ok.any():
                 continue
-            half = np.where(np.isfinite(se), 1.96 * se, 0.0)
+            half = np.where(np.isfinite(se), z * se, 0.0)
             fig.add_trace(
                 go.Scatter(
                     x=est[ok],
@@ -1374,7 +1394,7 @@ def _comparison_fig(summary: pd.DataFrame, *, title: str, subtitle: str) -> go.F
                     hovertemplate=(
                         "%{y}<br>"
                         + label
-                        + ": %{x:.4f}<br>95% CI: [%{customdata[0]:.4f}, "
+                        + f": %{{x:.4f}}<br>{level} CI: [%{{customdata[0]:.4f}}, "
                         "%{customdata[1]:.4f}]<extra></extra>"
                     ),
                     name=m.upper(),
@@ -1425,6 +1445,7 @@ def compare_beta_convergence(
     *,
     include_ols: bool = True,
     digits: int = 3,
+    alpha: float = 0.05,
     theme: str | None = None,
     title: str | None = None,
 ) -> BetaComparisonResult:
@@ -1437,8 +1458,9 @@ def compare_beta_convergence(
     significance stars, the implied speed of convergence and half-life, whether
     controls and fixed effects entered, the AIC and N. Run each specification (with or
     without controls, fixed effects, a spatial model or a different weights matrix)
-    and compare them side by side; the figure draws every effect with its 95%
-    confidence interval.
+    and compare them side by side; the figure draws every effect with its ``1 - alpha``
+    confidence interval (95% by default; ``alpha=0.10`` draws 90% intervals, the
+    10% level of the table's single star).
 
     Parameters
     ----------
@@ -1452,6 +1474,11 @@ def compare_beta_convergence(
         fits contribute one). With ``False`` each fit is one column of its own model.
     digits
         Decimal places of the effects and standard errors in ``gt`` (0 to 6).
+    alpha
+        Significance level of the figure's confidence intervals, which span
+        ``1 - alpha`` (default 0.05, a 95% interval), and of the reading's sentence on
+        which spillovers are significant. The table's stars stay at the conventional
+        1/5/10% levels.
     theme
         ``"light"`` or ``"dark"``: the theme of this call's figure and table.
         ``None`` (default) uses the package-wide theme (:func:`geometrics.set_theme`).
@@ -1473,7 +1500,8 @@ def compare_beta_convergence(
         If ``results`` is not a mapping or sequence of
         :class:`~geometrics.BetaConvergenceResult`.
     ValueError
-        If ``results`` is empty or ``digits`` is outside 0-6.
+        If ``results`` is empty, ``digits`` is outside 0-6 or ``alpha`` is not
+        strictly between 0 and 1.
     """
     func = "compare_beta_convergence"
     items = _comparison_items(results, func)
@@ -1481,6 +1509,7 @@ def compare_beta_convergence(
         raise ValueError(
             f"{func}: digits must be an integer from 0 to 6, got {digits!r}"
         )
+    alpha = check_alpha(alpha, func)
 
     notes: list[str] = []
     for attr, what in (("var", "variables"), ("horizon", "growth horizons")):
@@ -1542,7 +1571,12 @@ def compare_beta_convergence(
         title=heading,
         subtitle=subtitle,
     )
-    fig = _comparison_fig(summary, title=heading, subtitle=f"{subtitle} | 95% CIs")
+    fig = _comparison_fig(
+        summary,
+        title=heading,
+        subtitle=f"{subtitle} | {ci_label(alpha)} CIs",
+        alpha=alpha,
+    )
     return BetaComparisonResult(
         df=tidy,
         summary=summary,
@@ -1551,6 +1585,7 @@ def compare_beta_convergence(
         columns=tuple(summary["column"]),
         include_ols=include_ols,
         notes=tuple(notes),
+        alpha=alpha,
     )
 
 
