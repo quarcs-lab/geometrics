@@ -119,10 +119,15 @@ sdm_conditional = gm.analyze_beta_convergence(
     fixed_effects="state",
 )
 table = gm.compare_beta_convergence(
-    {"Model 1": sdm, "Model 4 (controls + state FE)": sdm_conditional}
+    {"Model 1": sdm, "Model 4 (controls + state FE)": sdm_conditional},
+    alpha=0.10,  # the paper reads spillovers at the 10% level
 )
 table.gt
 ```
+
+With `alpha=0.10` the reading below names the spillovers significant at the 10% level,
+the level the paper uses, and `table.fig` would draw 90% intervals (the default
+`alpha=0.05` draws 95%).
 
 ```{python}
 display(Markdown(table.interpret()))
@@ -167,7 +172,8 @@ model.gt
 
 A conclusion that only holds under one definition of "neighbor" is fragile.
 `analyze_spatial_model_by_weights` re-estimates the same model under alternative
-weights and compares the impacts side by side:
+weights and compares the impacts side by side, here with 90% intervals
+(`alpha=0.10`):
 
 ```{python}
 robust = gm.analyze_spatial_model_by_weights(
@@ -182,6 +188,7 @@ robust = gm.analyze_spatial_model_by_weights(
     },
     model="sdm",
     n_draws=1000,
+    alpha=0.10,
 )
 robust.fig
 ```

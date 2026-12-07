@@ -2,6 +2,47 @@
 title: "Changelog"
 ---
 
+## 0.2.5
+
+Every interval plot takes a significance level. With `alpha=0.10`, the coefficient
+figures draw 90% intervals, so the effects significant at the 10% level clear zero.
+That is the level at which Mendez, Kabiraj & Li (2026) report their spillovers.
+
+### New
+
+- `alpha=` (default 0.05, a 95% interval) sets the confidence level of the interval
+  plots of `compare_beta_convergence`, `analyze_spatial_model_by_weights`,
+  `analyze_spatial_panel_model`, `analyze_beta_convergence` (the band around the
+  fitted line), `learn_spatial_spillovers` and `learn_spatial_panel_effects`.
+  Whiskers, hover text and subtitles follow it; any value strictly between 0 and 1
+  is accepted, and each result records its `alpha`. Table stars keep the
+  conventional 1/5/10% levels.
+- The readings of these functions name the estimates significant at the chosen
+  level: for example, "At the 10% level, the indirect (spillover) effect is
+  significant in 2 of the 4 spatial columns (Model 3 · SDM and Model 4 · SDM)".
+  The robustness reading's interval sentence uses the chosen level too.
+- The Analyze app's convergence, spatial panel and weights-robustness pages, and the
+  Learn app's spillovers and panel-effects sandboxes, offer a 90/95/99% interval
+  choice.
+
+### Changed
+
+- `learn_spatial_spillovers` draws 95% confidence intervals by default; its bars were
+  ±1 standard error.
+- The figures use the exact normal critical value (1.959964 at 95%, was 1.96), so
+  interval ends move in the fourth decimal.
+- `analyze_spatial_model_by_weights`'s figure marks zero with a dotted line in the
+  panels where an interval reaches it, and its subtitle no longer overlaps the panel
+  titles.
+
+### Docs
+
+- The India case study, the convergence article and the Analyze page draw the
+  comparison and weights-robustness figures at the paper's 10% level (`alpha=0.10`),
+  as do the reference examples of `compare_beta_convergence` and
+  `analyze_spatial_model_by_weights`; their verification notebooks check the paper's
+  10%-level results (Models 3 and 4; five of the seven weights matrices).
+
 ## 0.2.4
 
 The β- and σ-convergence functions, their examples and the docs now reproduce the

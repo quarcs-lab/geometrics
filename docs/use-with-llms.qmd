@@ -161,7 +161,8 @@ spatially lagged regressor, so do not interpret the coefficient on initial
 log level alone as the direct effect. To lay several fits side by side (OLS
 beside each spatial model, with speeds, half-lives and AIC), pass them to
 `gm.compare_beta_convergence({"Model 1": res, ...})`; its `.gt` is a
-paper-style table.
+paper-style table. Interval plots take `alpha=` (default 0.05): `alpha=0.10` draws
+90% intervals, so effects significant at the 10% level clear zero.
 
 
 ## Links

@@ -142,14 +142,17 @@ fits = {
     )
     for name, (x, fe) in specs.items()
 }
-table = gm.compare_beta_convergence(fits)
+table = gm.compare_beta_convergence(fits, alpha=0.10)
 table.gt
 ```
 
 Every cell matches the published tables to three decimals; the standard errors of the
 SDM impacts come from Monte-Carlo draws (10,000 by default, `seed=12345`), so the
-last digit can move with `seed=` or `n_draws=`. The figure draws each effect with
-its 95% interval:
+last digit can move with `seed=` or `n_draws=`. The figure draws each effect with its
+90% interval: `alpha=0.10` matches the 10% level at which the paper reads its
+spillovers (the default `alpha=0.05` draws 95% intervals). The indirect effects of
+Models 3 and 4 are significant at that level, so their intervals clear zero; those of
+Models 1 and 2 are not:
 
 ```{python}
 table.fig
