@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import streamlit as st
 
-from geometrics.streamlit_app._common import show_sandbox
+from geometrics.streamlit_app._common import interval_alpha, show_sandbox
 
 __all__ = ["page_sandboxes", "page_explainers"]
 
@@ -43,7 +43,10 @@ def _sliders_spillovers() -> None:
 
     rho = st.slider("Planted ρ", 0.0, 0.8, 0.5, 0.1, key="sp_rho")
     gamma = st.slider("Planted γ (coefficient on Wx)", -1.0, 1.0, 0.5, 0.25, key="sp_g")
-    show_sandbox(gm.learn_spatial_spillovers(rho=rho, gamma=gamma, n_draws=1000))
+    alpha = interval_alpha(key="sp_alpha")
+    show_sandbox(
+        gm.learn_spatial_spillovers(rho=rho, gamma=gamma, n_draws=1000, alpha=alpha)
+    )
 
 
 def _sliders_omitted_lag() -> None:
@@ -58,7 +61,10 @@ def _sliders_panel_effects() -> None:
 
     shock = st.slider("Common-shock SD (0 = none)", 0.0, 2.0, 1.0, 0.25, key="pe_shock")
     rho = st.slider("Planted ρ", 0.0, 0.8, 0.4, 0.1, key="pe_rho")
-    show_sandbox(gm.learn_spatial_panel_effects(time_shock_sd=shock, rho=rho))
+    alpha = interval_alpha(key="pe_alpha")
+    show_sandbox(
+        gm.learn_spatial_panel_effects(time_shock_sd=shock, rho=rho, alpha=alpha)
+    )
 
 
 def _sliders_beta() -> None:

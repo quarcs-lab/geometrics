@@ -14,9 +14,30 @@ from typing import Any
 
 import streamlit as st
 
+from geometrics._impacts import ci_label
 from geometrics._theme import PLOTLY_CONFIG
 
-__all__ = ["compute", "show_result", "show_sandbox"]
+__all__ = ["compute", "interval_alpha", "show_result", "show_sandbox"]
+
+#: Significance levels offered by the interval choice: 90%, 95% and 99% intervals.
+_ALPHAS = (0.10, 0.05, 0.01)
+
+
+def interval_alpha(key: str) -> float:
+    """Offer a 90/95/99% confidence-interval choice and return its significance level."""
+    alpha = st.select_slider(
+        "Confidence interval",
+        options=_ALPHAS,
+        value=0.05,
+        format_func=lambda a: f"{ci_label(a)} (α = {a:g})",
+        key=key,
+        help=(
+            "Width of the intervals drawn in the figure: a 90% interval (α = 0.10) "
+            "excludes zero exactly when the estimate is significant at the 10% level. "
+            "The reading names the estimates significant at the chosen level."
+        ),
+    )
+    return float(alpha)
 
 
 def compute(make: Callable[[], Any]) -> Any:

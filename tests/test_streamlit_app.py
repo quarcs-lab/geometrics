@@ -540,3 +540,63 @@ def test_over_time_pages_skip_cross_sections():
     variant = _with_columns(active, "baseline", baseline=np.asarray(baseline))
     choices, default = _level_choices(variant)
     assert "baseline" not in choices and default == "gdppc"
+
+
+# ---------------------------------------------------------------------------
+# The confidence-interval choice (alpha=)
+# ---------------------------------------------------------------------------
+
+
+def _chart_specs(at: AppTest) -> str:
+    return " ".join(str(c.proto.spec) for c in at.get("plotly_chart"))
+
+
+def _markdown(at: AppTest) -> str:
+    return " ".join(m.value for m in at.markdown)
+
+
+def test_interval_choice_offers_90_95_99():
+    at = _page_app("a.page_convergence").run()
+    choice = at.select_slider(key="conv_alpha")
+    assert choice.value == 0.05
+    assert list(choice.options) == ["90% (α = 0.1)", "95% (α = 0.05)", "99% (α = 0.01)"]
+    assert "95% CI band" in _chart_specs(at)
+    choice.set_value(0.10).run()
+    assert not at.exception
+    assert "90% CI band" in _chart_specs(at)
+
+
+def test_page_spatial_panel_interval_choice_reaches_the_reading():
+    at = _page_app("a.page_spatial_panel").run()
+    assert "At the 5% level" in _markdown(at)
+    at.select_slider(key="sp_alpha").set_value(0.10).run()
+    assert not at.exception
+    assert "At the 10% level" in _markdown(at)
+    assert "90% CIs" in _chart_specs(at)
+
+
+def test_page_by_weights_interval_choice_reaches_figure_and_reading():
+    at = _page_app("a.page_by_weights").run()
+    assert not at.exception
+    at.select_slider(key="byw_alpha").set_value(0.10).run()
+    assert not at.exception
+    assert "At the 10% level" in _markdown(at)
+    assert "90% interval" in _markdown(at)
+    assert "90% CIs" in _chart_specs(at)
+
+
+@pytest.mark.parametrize(
+    ("sandbox", "key"),
+    [
+        ("Spillovers — impacts vs a known truth", "sp_alpha"),
+        ("Panel effects — common shocks vs spillovers", "pe_alpha"),
+    ],
+)
+def test_learn_interval_choice_reaches_the_sandbox(sandbox, key):
+    at = _page_app("l.page_sandboxes").run()
+    at.selectbox(key="sandbox_choice").set_value(sandbox).run()
+    assert "At the 5% level" in _markdown(at)
+    at.select_slider(key=key).set_value(0.10).run()
+    assert not at.exception
+    assert "At the 10% level" in _markdown(at)
+    assert "90% CIs" in _chart_specs(at)

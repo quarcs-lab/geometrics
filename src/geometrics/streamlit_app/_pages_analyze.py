@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from geometrics.streamlit_app._common import compute, show_result
+from geometrics.streamlit_app._common import compute, interval_alpha, show_result
 from geometrics.streamlit_app._data import Active, convergence_var, run_cached
 from geometrics.streamlit_app._pages_explore import (
     _pick_level_var,
@@ -66,7 +66,13 @@ def page_convergence(active: Active) -> None:
     df = _positive_units_only(active, var, why="Convergence is measured on logs.")
 
     st.subheader("β-convergence — do poorer regions grow faster?")
-    kwargs: dict = {"var": var, "model": model, "drop_nonpositive": var}
+    alpha = interval_alpha(key="conv_alpha")
+    kwargs: dict = {
+        "var": var,
+        "model": model,
+        "drop_nonpositive": var,
+        "alpha": alpha,
+    }
     needs: tuple[str, ...] = ("df",)
     if model != "ols":
         needs = ("df", "gdf", "w")
@@ -252,6 +258,7 @@ def page_spatial_panel(active: Active) -> None:
     leeyu = st.checkbox(
         "Lee-Yu transformation (static models)", value=False, key="sp_leeyu"
     )
+    alpha = interval_alpha(key="sp_alpha")
     if not covariates:
         st.info("Pick at least one covariate that varies over time.")
         return
@@ -271,6 +278,7 @@ def page_spatial_panel(active: Active) -> None:
             vcov=vce,
             leeyu=bool(leeyu),
             n_draws=199,
+            alpha=alpha,
         )
     )
     if res is None:
@@ -307,6 +315,7 @@ def page_by_weights(active: Active) -> None:
         index=len(active.periods) - 1,
         key="byw_period",
     )
+    alpha = interval_alpha(key="byw_alpha")
     if not covariates:
         st.info("Pick at least one covariate.")
         return
@@ -321,6 +330,7 @@ def page_by_weights(active: Active) -> None:
             covariates=tuple(covariates),
             period=period,
             n_draws=1000,
+            alpha=alpha,
         )
     )
     if res is not None:
