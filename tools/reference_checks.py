@@ -288,6 +288,26 @@ print(f"True / recovered slope: {expected_beta:.5f} / {result.beta_total:.5f}")
 print(f"True / recovered convergence speed: {expected_speed:.5f} / {result.speed:.5f}")
 np.testing.assert_allclose(result.beta_total, expected_beta, atol=1e-10)
 np.testing.assert_allclose(result.speed, expected_speed, atol=1e-10)
+
+# alpha=0.10: the shaded band is the 90% (t-based) confidence interval of the fitted
+# line. Add seeded noise so the band has width, then rebuild it with numpy and scipy.
+from scipy.stats import t as student_t
+
+noisy = df.copy()
+noisy["y"] *= np.exp(np.random.default_rng(1).normal(scale=0.02, size=len(df)))
+banded = gm.analyze_beta_convergence(
+    noisy, "y", entity="unit", time="year", start=2000, end=2005, alpha=0.10
+)
+cs = banded.df.sort_values("initial")
+X = np.column_stack([np.ones(len(cs)), np.log(cs["initial"].to_numpy())])
+g = cs["growth"].to_numpy()
+coef = np.linalg.lstsq(X, g, rcond=None)[0]
+s2 = np.sum((g - X @ coef) ** 2) / (len(g) - 2)
+se_fit = np.sqrt(s2 * np.einsum("ij,jk,ik->i", X, np.linalg.inv(X.T @ X), X))
+band = next(trace for trace in banded.fig.data if trace.fill == "toself")
+upper = X @ coef + student_t.ppf(0.95, len(g) - 2) * se_fit
+np.testing.assert_allclose(np.asarray(band.y[: len(g)], dtype=float), upper, rtol=1e-8)
+assert band.name == "90% CI"
 display(result.fig)""",
             "Try rho=1 for no catch-up. Then add small seeded disturbances and distinguish truth from the noisy estimate.",
             paper="""# Fig. 2: the unconditional slope -0.020, a speed of 2.3% a year and a ~30-year half-life.
@@ -364,6 +384,18 @@ for name, rho in rhos.items():
     np.testing.assert_allclose(row["total"], (rho**5 - 1) / 5, atol=1e-10)
     np.testing.assert_allclose(row["speed"], -np.log(rho), atol=1e-10)
     np.testing.assert_allclose(row["half_life"], np.log(2) / -np.log(rho), atol=1e-8)
+
+# alpha=0.10 draws 90% intervals: each whisker spans norm.ppf(0.95) standard errors.
+# (Seeded noise gives the estimate a standard error to draw.)
+from scipy.stats import norm
+
+noisy = panel(0.80)
+noisy["y"] *= np.exp(np.random.default_rng(3).normal(scale=0.05, size=len(noisy)))
+fit = gm.analyze_beta_convergence(noisy, "y")
+ninety = gm.compare_beta_convergence({"Noisy": fit}, alpha=0.10)
+total = next(trace for trace in ninety.fig.data if "<br>Total:" in trace.hovertemplate)
+np.testing.assert_allclose(total.error_x.array, [norm.ppf(0.95) * fit.se_total])
+assert ninety.alpha == 0.10
 display(result.gt)""",
             "Add a third panel with rho = 1. Predict its slope, speed and half-life before rerunning.",
             paper="""# Tables 2 and 3: Models 1-4, OLS beside the spatial Durbin model.
@@ -405,7 +437,23 @@ for model, (ols_total, direct, indirect, total, aic_ols, aic_sdm) in table2.item
     speed_ols, half_ols, speed_sdm, half_sdm = table3[model]
     assert round(ols["speed"] * 100, 1) == speed_ols and round(ols["half_life"]) == half_ols
     assert round(sdm["speed"] * 100, 1) == speed_sdm and round(sdm["half_life"]) == half_sdm
-display(table.gt)""",
+display(table.gt)
+
+# "Once district-level controls are introduced (Models 3 and 4), the indirect effects
+# become ... statistically significant at the 10% level": their 90% intervals clear
+# zero (alpha=0.10), and those of Models 1 and 2 do not.
+from scipy.stats import norm
+
+ninety = gm.compare_beta_convergence(fits, alpha=0.10)
+z = norm.ppf(0.95)
+clear = {
+    model: abs(summary.loc[f"{model} · SDM", "indirect"])
+    > z * summary.loc[f"{model} · SDM", "se_indirect"]
+    for model in specs
+}
+print(clear)
+assert clear == {"Model 1": False, "Model 2": False, "Model 3": True, "Model 4": True}
+display(ninety.fig)""",
         ),
         "analyze_convergence_clubs": Check(
             "The two groups converge internally toward different steady states. Compare partitions rather than the arbitrary numeric labels.",
@@ -466,7 +514,20 @@ assert all(abs(value) < 3.5 for value in z.values())
 total = result.impacts.iloc[0]
 true_total = (beta + theta) / (1 - rho)
 assert abs(total["total"] - true_total) < 3.5 * total["se_total"]
-assert np.corrcoef(result.fixed_effects["alpha"], mu)[0, 1] > 0.9""",
+assert np.corrcoef(result.fixed_effects["alpha"], mu)[0, 1] > 0.9
+
+# alpha=0.10 draws 90% intervals: each whisker spans norm.ppf(0.95) standard errors.
+from scipy.stats import norm
+
+ninety = gm.analyze_spatial_panel_model(
+    df, "y", ["x"], gdf=gdf, w=w, fe_type="both", leeyu=True, impacts_vcov="dm",
+    alpha=0.10,
+)
+direct = ninety.fig.data[0]
+np.testing.assert_allclose(
+    direct.error_x.array, norm.ppf(0.95) * ninety.impacts["se_direct"].to_numpy()
+)
+display(ninety.fig)""",
             "Refit with fe_type='ind'. The period shocks also move x; predict whether rho rises or falls before rerunning.",
         ),
         "analyze_spatial_diagnostics": Check(
@@ -500,7 +561,22 @@ truth = np.array([true_direct, true_total - true_direct, true_total])
 effects = result.df.set_index("weights")[["direct", "indirect", "total"]]
 np.testing.assert_allclose(effects.loc["rook"], truth, atol=0.35)
 assert not np.allclose(effects.loc["rook"], effects.loc["queen"])
-display(effects.assign(total_error=effects["total"] - true_total))""",
+display(effects.assign(total_error=effects["total"] - true_total))
+
+# alpha=0.10 draws 90% intervals: each whisker spans norm.ppf(0.95) standard errors.
+from scipy.stats import norm
+
+ninety = gm.analyze_spatial_model_by_weights(
+    df, "y", ["x"], gdf=gdf, weights={"rook": w, "queen": queen},
+    baseline="rook", model="sdm", n_draws=300, alpha=0.10,
+)
+base_total = next(
+    trace for trace in ninety.fig.data
+    if trace.name == "baseline" and "<br>Total:" in trace.hovertemplate
+)
+se_rook = ninety.df.set_index("weights").loc["rook", "se_total"]
+np.testing.assert_allclose(base_total.error_x.array, [norm.ppf(0.95) * se_rook])
+display(ninety.fig)""",
             "Generate the data with the queen graph instead. A correct graph need not give the closest estimate in every noisy sample.",
             paper="""# Table 4: the Model 4 spatial Durbin model (controls + state fixed effects) under
 # seven weights matrices. Distance-band weights use India's metric CRS (EPSG:7755).
@@ -519,6 +595,8 @@ cross = df[df["year"] == 1996]  # the growth rate and initial level are cross-se
 result = gm.analyze_spatial_model_by_weights(
     cross, "growth_ntl_pc_9610", ["log_ntl_pc_1996", *controls],
     gdf=gdf, weights=weights, fixed_effects="state", period=1996,
+    baseline="6 nearest neighbors (base)",
+    alpha=0.10,  # the paper reads the spillovers at the 10% level
 )
 # Published: direct, indirect, total (and their standard errors), AIC.
 table4 = {
@@ -537,7 +615,18 @@ for name, (d, i, t, sd, si, st, aic) in table4.items():
     np.testing.assert_allclose(
         row[["se_direct", "se_indirect", "se_total"]].astype(float), [sd, si, st], atol=1e-3)
     assert abs(row["aic"] - aic) < 1
-display(effects[["direct", "indirect", "total", "aic"]].round(3))""",
+display(effects[["direct", "indirect", "total", "aic"]].round(3))
+
+# "The indirect (spillover) component is negative in every specification and
+# statistically significant under five of the seven": 90% intervals clear zero.
+from scipy.stats import norm
+
+z = norm.ppf(0.95)
+significant = {name for name, row in effects.iterrows()
+               if abs(row["indirect"]) > z * row["se_indirect"]}
+assert (effects["indirect"] < 0).all() and len(significant) == 5
+assert set(table4) - significant == {"4 nearest neighbors", "8 nearest neighbors"}
+display(result.fig)""",
         ),
         "analyze_markov_transitions": Check(
             "Start 500 independent units in two states and simulate transitions from a known probability matrix P.",
@@ -677,7 +766,14 @@ assert s["false_positive_rate"] <= 3 * s["alpha"]""",
         "beta=1, gamma=0.5, rho=0.5, seed=0",
         """assert abs(s["est_total"] - 3.0) < 0.50
 assert abs(s["est_direct"] - s["true_direct"]) < 0.20
-assert abs(s["est_indirect"] - (3.0 - s["true_direct"])) < 0.40""",
+assert abs(s["est_indirect"] - (3.0 - s["true_direct"])) < 0.40
+# The bars span the 1 - alpha interval: norm.ppf(0.975) standard errors by default
+# (alpha=0.05), norm.ppf(0.95) with alpha=0.10.
+from scipy.stats import norm
+
+np.testing.assert_allclose(result.fig.data[0].error_y.array, norm.ppf(0.975) * result.df["se"])
+ninety = gm.learn_spatial_spillovers(beta=1, gamma=0.5, rho=0.5, seed=0, alpha=0.10)
+np.testing.assert_allclose(ninety.fig.data[0].error_y.array, norm.ppf(0.95) * ninety.df["se"])""",
         "Set gamma to zero and infer what sign you expect for the indirect impact before rerunning.",
     ),
     "learn_omitted_spatial_lag": (
@@ -693,7 +789,13 @@ assert abs(s["sar_rho"] - 0.7) < 0.20""",
         """assert abs(s["true_total"] - 1 / 0.6) < 1e-12
 assert s["rho_ind"] > s["rho"] + 0.2
 assert abs(s["rho_both"] - 0.4) < 0.1
-assert abs(s["total_both"] - s["true_total"]) < 0.3""",
+assert abs(s["total_both"] - s["true_total"]) < 0.3
+# The bars span the 1 - alpha interval: norm.ppf(0.975) standard errors by default.
+from scipy.stats import norm
+
+for bar in result.fig.data[:2]:
+    se = result.df.loc[result.df["effects"] == bar.name, "se"]
+    np.testing.assert_allclose(bar.error_y.array, norm.ppf(0.975) * se)""",
         "Set time_shock_sd to zero and predict whether the unit-effects-only rho is still biased.",
     ),
     "learn_beta_convergence": (

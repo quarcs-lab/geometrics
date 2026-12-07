@@ -179,14 +179,17 @@ display(Markdown(sdm.interpret()))""",
         "display(result.gt)\ndisplay(result.fig)",
     ),
     "compare_beta_convergence": result(
-        "Fit the paper's four specifications as spatial Durbin models and stack them into its Tables 2 and 3: OLS beside the SDM's direct, indirect and total associations, with the implied speeds and half-lives.",
+        "Fit the paper's four specifications as spatial Durbin models and stack them into its Tables 2 and 3: OLS beside the SDM's direct, indirect and total associations, with the implied speeds and half-lives. The figure draws 90% intervals (alpha=0.10), the 10% level at which the paper reads its spillovers.",
         INDIA_MODELS,
-        """gm.compare_beta_convergence({
-    name: gm.analyze_beta_convergence(
-        df, "ntl_pc", x, model="sdm", gdf=gdf, w=w, fixed_effects=fe
-    )
-    for name, (x, fe) in specs.items()
-})""",
+        """gm.compare_beta_convergence(
+    {
+        name: gm.analyze_beta_convergence(
+            df, "ntl_pc", x, model="sdm", gdf=gdf, w=w, fixed_effects=fe
+        )
+        for name, (x, fe) in specs.items()
+    },
+    alpha=0.10,  # 90% intervals: spillovers significant at the 10% level clear zero
+)""",
         "display(result.gt)\ndisplay(result.fig)",
     ),
     "analyze_convergence_clubs": result(
@@ -232,7 +235,7 @@ print(f"rho: {result.rho:.4f} direct vs {leeyu.rho:.4f} Lee-Yu")
 display(result.fig)""",
     ),
     "analyze_spatial_model_by_weights": result(
-        "Change the neighbors while keeping the regression specification fixed. Compare the impact estimates under queen contiguity and six nearest neighbors.",
+        "Change the neighbors while keeping the regression specification fixed. Compare the impact estimates under queen contiguity and six nearest neighbors, with 90% intervals (alpha=0.10).",
         BOLIVIA_CS,
         """gm.analyze_spatial_model_by_weights(
     cs, "growth", ["ln_initial"], gdf=gdf,
@@ -241,6 +244,7 @@ display(result.fig)""",
         "6 nearest": gm.make_weights(gdf, method="knn", k=6),
     },
     model="sdm", n_draws=300,
+    alpha=0.10,  # 90% intervals; the default 0.05 draws 95%
 )""",
         "display(result.fig)",
     ),
