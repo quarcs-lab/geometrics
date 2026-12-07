@@ -23,7 +23,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING
 
-__version__ = "0.2.4"
+__version__ = "0.2.5"
 
 # Public name -> submodule that defines it. The single source of truth for lazy loading;
 # ``__getattr__`` imports the submodule on first attribute access and caches the result.
